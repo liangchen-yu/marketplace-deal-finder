@@ -1,92 +1,124 @@
-# marketplace-deal-finder (`mpdeals`)
+# marketplace-deal-finder
 
-Run your saved Facebook Marketplace searches for your area and get a short list
-of listings worth checking by hand: free items, big price cuts, and things
-priced well under similar listings.
+[![CI](https://github.com/liangchen-yu/marketplace-deal-finder/actions/workflows/ci.yml/badge.svg)](https://github.com/liangchen-yu/marketplace-deal-finder/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-It is a personal tool. It drives **your own** logged-in browser, slowly, and
-only reads what you would see by scrolling yourself.
+Run your saved Facebook Marketplace searches for your area and get a short,
+clickable list of listings worth checking by hand: **free items, big price
+cuts, prices far under similar listings, and prices far under what the thing
+costs new.**
 
 ![Example report from the bundled sample data](docs/report.png)
 
-## ⚠️ Read this first
+> [!WARNING]
+> Meta's terms of service don't allow automated collection from Facebook.
+> Using this tool can get your account rate limited, checkpointed or banned.
+> It is built to keep that risk low (see [How it stays gentle](#how-it-stays-gentle)),
+> but the risk is yours. Use it for yourself and don't publish what you collect.
 
-Meta's terms of service do not allow automated collection from Facebook.
-Using this tool can get your account rate limited, checkpointed, or banned.
-To keep the risk low it:
-
-- uses your own login in a normal visible browser (no passwords stored, no APIs)
-- runs one search at a time with random 3-8 second pauses
-- caps scrolls and listings per search, and refuses to run more than once every 30 minutes
-- never messages sellers or clicks anything but scroll
-
-Use it for yourself, keep runs small and rare, and don't publish the data you
-collect. You are responsible for how you use it.
-
-## How a listing is scored
-
-| Signal | Points (default) |
-| --- | --- |
-| Free | +70 |
-| Seller cut the price (card shows old price) | +0.9 per % cut, from 15% |
-| Below the median of similar listings in the same scan | +0.9 per % under, from 30% |
-| At or under your `deal_price` | +30 |
-| Price dropped since your last scan | +20 |
-| Words like "must go", "moving", "job lot", "bnib" | +3 to +12 |
-| Placeholder prices (€1, €123, €1234) | -40 |
-| "for parts", "broken", "swap" | -10 to -25 |
-| "wanted", "looking for", "for rent" | -60 to -100 |
-
-Listings scoring 35 or more are reported. "Similar" means titles that share
-the same key words, with rare words (brands, models) counting more than
-common ones (the search term itself). All weights live in
-`src/mpdeals/score.py` (`WEIGHTS`) and are a first guess to tune.
-
-## Install
+## Quick start
 
 ```bash
 git clone https://github.com/liangchen-yu/marketplace-deal-finder
 cd marketplace-deal-finder
-python -m venv .venv && source .venv/bin/activate
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e '.[browser]'
 playwright install chromium
+
+mpdeals demo      # see a report from made-up sample data, no Facebook needed
+mpdeals init      # creates config.toml: set your area and searches
+mpdeals login     # log in to Facebook once, by hand, in the window that opens
+mpdeals scan      # run your searches and open the report
 ```
 
-Try the scoring without Facebook at all:
+## What counts as a find
 
-```bash
-mpdeals demo
+Every listing gets a score and plain-English reasons. 35 or more is a find.
+
+| Signal | Points (default) |
+| --- | --- |
+| Free | +70 |
+| Seller cut the price (Marketplace shows the old price) | +0.9 per % cut, from 15% |
+| Below the median of similar listings in the same scan | +0.9 per % under, from 30% |
+| Far under the new price elsewhere | +1.5 per % over 50%, from 55% under |
+| At or under your `deal_price` for that search | +30 |
+| Price dropped since your last scan | +20 |
+| "must go", "moving", "job lot", "bnib"... | +3 to +12 |
+| Placeholder prices (€1, €123, €1234) | -40 |
+| "for parts", "broken", "swap" | -10 to -25 |
+| Pending / sold / rentals | -50 to -100 |
+| "wanted", "looking for" | -100 |
+
+"Similar" means titles that share key words, with rare words (brands,
+models) counting more than common ones. All weights are in `WEIGHTS` in
+[`src/mpdeals/score.py`](src/mpdeals/score.py). They're starting values, so tune them to taste.
+
+## Comparing with new prices
+
+Used things normally sell for 50 to 70% of new, so only bigger gaps add
+points. Smaller gaps still show as a note on the card. Two optional sources:
+
+**Your own prices** in `config.toml`. Every word in `match` must be in the title:
+
+```toml
+[[reference]]
+match = "dyson v11"
+new_price = 449
+source = "Argos"
 ```
 
-## Use
+**eBay new-item prices**, looked up automatically through eBay's official
+Browse API. Create a free account at [developer.ebay.com](https://developer.ebay.com),
+make an app, and put its Production keys in `config.toml` (or in
+`EBAY_CLIENT_ID` / `EBAY_CLIENT_SECRET`):
 
-```bash
-cp config.example.toml config.toml   # set your area and searches
-mpdeals login                        # log in once in the window that opens
-mpdeals scan                         # run searches, open the HTML report
+```toml
+[ebay]
+enabled = true
+client_id = "..."
+client_secret = "..."
+marketplace = "EBAY_IE"
 ```
 
-Each scan writes `reports/finds-<time>.html` (cards you can click) and a
-`.csv`. Raw cards are saved under `~/.mpdeals/data/` so you can re-tune the
+It searches for the cleaned-up listing title, takes the median price of new
+items, and caches results for a week. Marketplace titles are messy, so treat
+these as ballparks.
+
+## The report
+
+Each scan writes `reports/finds-<time>.html` and a `.csv`. In the page you can
+filter by search, minimum score, free only, new since last scan, or title,
+and sort by score, price, biggest cut, or most under the new price.
+
+Raw cards are saved to `~/.mpdeals/data/snapshot-*.json`, so you can tune the
 scoring without scanning again:
 
 ```bash
-mpdeals rescore ~/.mpdeals/data/snapshot-20261207-1800.json --threshold 25
+mpdeals rescore ~/.mpdeals/data/snapshot-20261207-180000.json -c config.toml --threshold 25
 ```
 
-### Setting your area
+## Setting your area
 
-Open Marketplace, pick your location, and look at the URL:
-`facebook.com/marketplace/dublin/...` means `location = "dublin"`. Some areas
-show a long number instead; use that. If a filter doesn't seem to apply, set
-the search up by hand on Marketplace and paste the whole URL into `url`.
+Open Marketplace, choose your location, and look at the URL:
+`facebook.com/marketplace/dublin/...` means `location = "dublin"`. Some places
+show a long number instead, so use that. If a filter doesn't seem to apply, set the
+search up by hand on Marketplace and paste the whole URL into `url`.
+
+## How it stays gentle
+
+- Uses your own login in a normal, visible browser. It stores no password and uses no hidden APIs.
+- One search at a time, with random 3 to 8 second pauses and a few scrolls per search.
+- Caps listings per search, and won't run more than once every 30 minutes.
+- Only reads what's on screen. It never clicks into listings or messages anyone.
 
 ## Status
 
-Early version. The card parser and URL filters are based on how Marketplace
-looked in late 2026 and may need fixing when Meta changes the page.
-Run `pytest` before sending changes.
+Early. The card parser and URL filters are based on how Marketplace looked in
+late 2026 and will need fixing when Meta changes things. If a scan comes back
+empty, please [open an issue](https://github.com/liangchen-yu/marketplace-deal-finder/issues/new/choose).
+See [CONTRIBUTING.md](CONTRIBUTING.md) to help.
 
 ## License
 
-MIT
+[MIT](LICENSE)

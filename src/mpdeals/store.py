@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS seen (
   last_price REAL
 );
 CREATE TABLE IF NOT EXISTS runs (started REAL);
+CREATE TABLE IF NOT EXISTS reference_cache (query TEXT PRIMARY KEY, price REAL, fetched REAL);
 """
 
 
@@ -39,7 +40,8 @@ class Store:
             return {}
         q = ",".join("?" * len(ids))
         rows = self.db.execute(
-            f"SELECT id, last_price, first_seen FROM seen WHERE id IN ({q})", ids)
+            f"SELECT id, last_price, first_seen FROM seen WHERE id IN ({q})", ids
+        )
         return {r[0]: (r[1], r[2]) for r in rows}
 
     def update(self, listings: list[Listing]) -> None:
@@ -48,6 +50,20 @@ class Store:
             """INSERT INTO seen VALUES (?, ?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen,
                  last_price=excluded.last_price, title=excluded.title""",
-            [(l.id, l.title, now, now, l.price) for l in listings],
+            [(x.id, x.title, now, now, x.price) for x in listings],
+        )
+        self.db.commit()
+
+    def cached_reference(self, query: str, max_age: float) -> float | None:
+        row = self.db.execute(
+            "SELECT price, fetched FROM reference_cache WHERE query = ?", (query,)
+        ).fetchone()
+        if row and time.time() - row[1] < max_age:
+            return row[0]
+        return None
+
+    def save_reference(self, query: str, price: float) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO reference_cache VALUES (?, ?, ?)", (query, price, time.time())
         )
         self.db.commit()

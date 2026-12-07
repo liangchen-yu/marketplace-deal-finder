@@ -1,4 +1,4 @@
-# Copy to config.toml and edit. config.toml is git-ignored.
+# Your mpdeals settings. `mpdeals init` creates this file; edit it freely.
 
 # Minimum score for a listing to appear in the report (default 35).
 # report_threshold = 35
@@ -29,3 +29,28 @@ days_since_listed = 7
 name = "Free stuff Dublin"
 location = "dublin"
 category = "free"
+
+# ---------------------------------------------------------------------------
+# Compare with what things cost new / elsewhere (both optional).
+
+# 1. Your own reference prices. Every word in `match` must be in the title;
+#    the rule with the most words wins.
+[[reference]]
+match = "trek road bike"
+new_price = 900
+source = "Trek RRP"
+
+[[reference]]
+match = "iphone 13"
+new_price = 600
+source = "refurb price"
+
+# 2. eBay new prices, looked up automatically. Get free keys at
+#    https://developer.ebay.com (create an app, use the Production keys).
+#    You can also set EBAY_CLIENT_ID and EBAY_CLIENT_SECRET instead.
+[ebay]
+enabled = false
+# client_id = ""
+# client_secret = ""
+marketplace = "EBAY_IE"   # EBAY_GB, EBAY_DE, EBAY_US ...
+max_lookups = 40          # per scan; results are cached for a week

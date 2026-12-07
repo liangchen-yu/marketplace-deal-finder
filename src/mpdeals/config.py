@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 
@@ -34,6 +34,8 @@ class BrowserConfig:
 class Config:
     searches: list[Search]
     browser: BrowserConfig = field(default_factory=BrowserConfig)
+    references: list = field(default_factory=list)  # reference.ManualReference
+    ebay: dict = field(default_factory=dict)
     data_dir: str = "~/.mpdeals/data"
     report_threshold: float | None = None
 
@@ -44,17 +46,54 @@ class Config:
         return p
 
 
+def _build(cls, data: dict, where: str):
+    known = {f.name for f in fields(cls)}
+    unknown = set(data) - known
+    if unknown:
+        raise SystemExit(
+            f"{where}: unknown setting(s) {', '.join(sorted(unknown))}. "
+            f"Allowed: {', '.join(sorted(known))}"
+        )
+    return cls(**data)
+
+
 def load(path: str | Path) -> Config:
-    raw = tomllib.loads(Path(path).read_text())
-    b = raw.get("browser", {})
+    path = Path(path)
+    if not path.exists():
+        raise SystemExit(f"No config at {path}. Run `mpdeals init` to create one.")
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise SystemExit(f"{path}: {e}") from e
+    b = dict(raw.get("browser", {}))
     if "delay_seconds" in b:
-        b["delay_seconds"] = tuple(b["delay_seconds"])
-    searches = [Search(**s) for s in raw.get("search", [])]
+        lo, hi = b["delay_seconds"]
+        if not 0 < lo <= hi:
+            raise SystemExit(f"{path}: delay_seconds must be [low, high] with 0 < low <= high")
+        b["delay_seconds"] = (float(lo), float(hi))
+    searches = [
+        _build(Search, s, f"{path} [[search]] #{i + 1}")
+        for i, s in enumerate(raw.get("search", []))
+    ]
     if not searches:
         raise SystemExit(f"{path}: add at least one [[search]] block")
+    names = [s.name for s in searches]
+    if len(set(names)) != len(names):
+        raise SystemExit(f"{path}: each [[search]] needs a different name")
+    for s in searches:
+        if not (s.url or s.location):
+            raise SystemExit(f"{path}: search '{s.name}' needs a location or a url")
+    from .reference import ManualReference
+
+    references = [
+        _build(ManualReference, r, f"{path} [[reference]] #{i + 1}")
+        for i, r in enumerate(raw.get("reference", []))
+    ]
     return Config(
         searches=searches,
-        browser=BrowserConfig(**b),
+        references=references,
+        ebay=dict(raw.get("ebay", {})),
+        browser=_build(BrowserConfig, b, f"{path} [browser]"),
         data_dir=raw.get("data_dir", "~/.mpdeals/data"),
         report_threshold=raw.get("report_threshold"),
     )

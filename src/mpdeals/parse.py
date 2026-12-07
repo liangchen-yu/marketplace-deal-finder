@@ -16,13 +16,26 @@ scrapers in 2025-26. If Meta changes it, only this file needs fixing.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 
 PRICE_TOKEN = re.compile(
     r"(free|gratis|[€£$]\s?\d[\d,]*(?:\.\d+)?\s?[kK]?|\d[\d,]*(?:\.\d+)?\s?(?:eur|euro|€))",
     re.IGNORECASE,
 )
 ITEM_ID = re.compile(r"/marketplace/item/(\d+)")
+# Badge lines Marketplace adds to some cards. GUESS: English UI wording.
+STATUS_LINES = {
+    "just listed",
+    "pending",
+    "sold",
+    "sponsored",
+    "shipping available",
+    "ships to you",
+    "new",
+    "free shipping",
+    "price dropped",
+}
+RENTAL = re.compile(r"/\s*(month|mo|week|wk|night|day)\b|per (month|week)", re.IGNORECASE)
 
 
 @dataclass
@@ -37,6 +50,7 @@ class Listing:
     image: str = ""
     search: str = ""  # name of the saved search that found it
     extra: list[str] = field(default_factory=list)
+    status: list[str] = field(default_factory=list)  # e.g. ["pending"], ["rental"]
 
     @property
     def is_free(self) -> bool:
@@ -71,20 +85,28 @@ def parse_card(card: dict, search: str = "") -> Listing | None:
         return None
     item_id = m.group(1)
     lines = [ln.strip() for ln in card.get("text", "").splitlines() if ln.strip()]
+    status = [ln.lower() for ln in lines if ln.lower() in STATUS_LINES]
+    lines = [ln for ln in lines if ln.lower() not in STATUS_LINES]
     if not lines:
         return None
 
     price = original = None
     currency = "€"
     rest = lines
-    tokens = PRICE_TOKEN.findall(lines[0])
-    if tokens:
+    # The price is normally the first line; look at the first two in case of a stray badge.
+    for i, line in enumerate(lines[:2]):
+        tokens = PRICE_TOKEN.findall(line)
+        if not tokens or len(line) > 40:
+            continue
         price, currency = parse_price(tokens[0])
         if len(tokens) > 1:
             original, _ = parse_price(tokens[1])
             if original is not None and price is not None and original <= price:
                 original = None  # not a price cut, ignore
-        rest = lines[1:]
+        if RENTAL.search(line):
+            status.append("rental")
+        rest = lines[:i] + lines[i + 1 :]
+        break
 
     title = rest[0] if rest else ""
     location = rest[1] if len(rest) > 1 else ""
@@ -99,6 +121,7 @@ def parse_card(card: dict, search: str = "") -> Listing | None:
         image=card.get("img", ""),
         search=search,
         extra=rest[2:],
+        status=status,
     )
 
 

@@ -1,9 +1,10 @@
-"""mpdeals: find listings on Facebook Marketplace worth checking by hand.
+"""mpdeals: find Facebook Marketplace listings worth checking by hand.
 
-  mpdeals login  -c config.toml      log in once in a real browser window
-  mpdeals scan   -c config.toml      run your saved searches and write a report
-  mpdeals rescore SNAPSHOT.json      re-score a saved scan (no browser)
-  mpdeals demo                       score the bundled sample data
+mpdeals init                 create config.toml to edit
+mpdeals login                log in once in a real browser window
+mpdeals scan                 run your saved searches and write a report
+mpdeals rescore SNAPSHOT     re-score a saved scan (no browser)
+mpdeals demo                 try it on bundled sample data
 """
 
 from __future__ import annotations
@@ -16,29 +17,60 @@ from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
-from . import report, score
+from . import __version__, report, score
 from .parse import parse_cards
 
+ISSUES = "https://github.com/liangchen-yu/marketplace-deal-finder/issues"
 
-def _score_and_report(raw: dict[str, list[dict]], deal_prices: dict, out_dir: Path,
-                      threshold: float | None, store=None, open_html: bool = False) -> None:
+
+def _references(cfg, listings, store=None) -> dict:
+    """New/retail prices: your own [[reference]] rules first, then eBay if set up."""
+    if cfg is None:
+        return {}
+    from .reference import EbayLookup, manual_lookup
+
+    refs = manual_lookup(listings, cfg.references)
+    ebay = EbayLookup.from_config(cfg.ebay, cache=store)
+    if ebay:
+        print(f"Looking up new prices on eBay ({cfg.ebay.get('marketplace', 'EBAY_IE')})...")
+        refs.update(ebay.lookup(listings, skip=set(refs)))
+        print(f"  {ebay.calls} eBay searches, {len(refs)} listings with a new price")
+    return refs
+
+
+def _score_and_report(
+    raw: dict[str, list[dict]],
+    deal_prices: dict,
+    out_dir: Path,
+    threshold: float | None,
+    store=None,
+    open_html: bool = False,
+    cfg=None,
+) -> None:
     listings = []
     for name, cards in raw.items():
-        listings += parse_cards(cards, search=name)
+        parsed = parse_cards(cards, search=name)
+        if cards and not parsed:
+            print(
+                f"Warning: [{name}] had {len(cards)} cards but none could be read. "
+                f"Marketplace may have changed its layout; please open an issue: {ISSUES}"
+            )
+        listings += parsed
 
-    previous = store.previous([l.id for l in listings]) if store else {}
-    scored = score.score_all(listings, deal_prices,
-                             {k: v[0] for k, v in previous.items() if v[0] is not None})
+    previous = store.previous([x.id for x in listings]) if store else {}
+    last_prices = {k: v[0] for k, v in previous.items() if v[0] is not None}
+    scored = score.score_all(listings, deal_prices, last_prices, _references(cfg, listings, store))
     for s in scored:
-        s.is_new = bool(store) and s.listing.id not in previous
-    found = score.finds(scored, threshold)
+        s.is_new = store is not None and s.listing.id not in previous
+    t = score.WEIGHTS["report_threshold"] if threshold is None else threshold
+    found = score.finds(scored, t)
     if store:
         store.update(listings)
 
-    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
     html_path = out_dir / f"finds-{stamp}.html"
-    report.write_html(found, len(listings), html_path)
+    report.write_html(scored, len(listings), t, html_path)
     report.write_csv(found, out_dir / f"finds-{stamp}.csv")
     print(report.terminal(found, len(listings)))
     print(f"\nReport: {html_path}")
@@ -46,8 +78,18 @@ def _score_and_report(raw: dict[str, list[dict]], deal_prices: dict, out_dir: Pa
         webbrowser.open(html_path.resolve().as_uri())
 
 
+def cmd_init(args) -> None:
+    dest = Path(args.config)
+    if dest.exists() and not args.force:
+        raise SystemExit(f"{dest} already exists (use --force to overwrite).")
+    example = resources.files("mpdeals").joinpath("config.example.toml").read_text("utf-8")
+    dest.write_text(example, encoding="utf-8")
+    print(f"Wrote {dest}. Set your area and searches in it, then run `mpdeals login`.")
+
+
 def cmd_login(args) -> None:
     from . import browser, config
+
     browser.login(config.load(args.config).browser)
 
 
@@ -56,6 +98,11 @@ def cmd_scan(args) -> None:
     from .store import Store
 
     cfg = config.load(args.config)
+    searches = [s for s in cfg.searches if not args.only or s.name in args.only]
+    if not searches:
+        names = ", ".join(s.name for s in cfg.searches)
+        raise SystemExit(f"No search matches --only. Your searches: {names}")
+
     store = Store(cfg.data_path / "history.sqlite")
     last = store.last_run()
     wait = cfg.browser.min_minutes_between_runs * 60
@@ -64,55 +111,109 @@ def cmd_scan(args) -> None:
         raise SystemExit(f"Last scan was recent. Try again in {mins:.0f} min (or --force).")
     store.mark_run()
 
-    searches = [s for s in cfg.searches if not args.only or s.name in args.only]
     raw = browser.collect(searches, cfg.browser)
-    snap = cfg.data_path / f"snapshot-{datetime.now():%Y%m%d-%H%M}.json"
-    snap.write_text(json.dumps({"deal_prices": {s.name: s.deal_price for s in searches},
-                                "cards": raw}, indent=1))
+    deal_prices = {s.name: s.deal_price for s in searches}
+    snap = cfg.data_path / f"snapshot-{datetime.now():%Y%m%d-%H%M%S}.json"
+    snap.write_text(
+        json.dumps({"deal_prices": deal_prices, "cards": raw}, indent=1), encoding="utf-8"
+    )
     print(f"Saved raw cards to {snap}")
-    _score_and_report(raw, {s.name: s.deal_price for s in searches},
-                      Path(args.out), cfg.report_threshold, store, not args.no_open)
+    threshold = args.threshold if args.threshold is not None else cfg.report_threshold
+    _score_and_report(raw, deal_prices, Path(args.out), threshold, store, not args.no_open, cfg)
 
 
 def cmd_rescore(args) -> None:
-    data = json.loads(Path(args.snapshot).read_text())
-    _score_and_report(data["cards"], data.get("deal_prices", {}), Path(args.out),
-                      args.threshold, open_html=not args.no_open)
+    path = Path(args.snapshot)
+    if not path.exists():
+        raise SystemExit(f"No such snapshot: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    cfg = None
+    if args.config:
+        from . import config
+
+        cfg = config.load(args.config)
+    _score_and_report(
+        data["cards"],
+        data.get("deal_prices", {}),
+        Path(args.out),
+        args.threshold,
+        open_html=not args.no_open,
+        cfg=cfg,
+    )
 
 
 def cmd_demo(args) -> None:
-    sample = resources.files("mpdeals").joinpath("sample_snapshot.json").read_text()
+    sample = resources.files("mpdeals").joinpath("sample_snapshot.json").read_text("utf-8")
     data = json.loads(sample)
-    _score_and_report(data["cards"], data.get("deal_prices", {}), Path(args.out),
-                      args.threshold, open_html=not args.no_open)
+    from .config import Config
+    from .reference import ManualReference
+
+    # Show the "under the new price" check with a made-up reference price.
+    cfg = Config(searches=[], references=[ManualReference("trek road bike", 900, "Trek RRP")])
+    print("Scoring bundled sample data (made up, not real listings).\n")
+    _score_and_report(
+        data["cards"],
+        data.get("deal_prices", {}),
+        Path(args.out),
+        args.threshold,
+        open_html=not args.no_open,
+        cfg=cfg,
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog="mpdeals", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("--version", action="version", version=f"mpdeals {__version__}")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
+
+    def add(name: str, help: str, fn, config=False, output=False):
+        p = sub.add_parser(name, help=help, description=help)
+        if config:
+            p.add_argument(
+                "-c", "--config", default="config.toml", help="settings file (default: config.toml)"
+            )
+        if output:
+            p.add_argument(
+                "-o", "--out", default="reports", help="folder for reports (default: reports)"
+            )
+            p.add_argument(
+                "--threshold",
+                type=float,
+                default=None,
+                help="minimum score to count as a find "
+                f"(default {score.WEIGHTS['report_threshold']})",
+            )
+            p.add_argument(
+                "--no-open", action="store_true", help="don't open the report in a browser"
+            )
+        p.set_defaults(fn=fn)
+        return p
+
+    p = add("init", "create a config.toml to edit", cmd_init, config=True)
+    p.add_argument("--force", action="store_true", help="overwrite an existing file")
+    add("login", "log in to Facebook once in a browser window", cmd_login, config=True)
+    p = add(
+        "scan", "run your saved searches and write a report", cmd_scan, config=True, output=True
+    )
+    p.add_argument("--only", nargs="+", metavar="NAME", help="run only these searches")
+    p.add_argument("--force", action="store_true", help="skip the wait between runs")
+    p = add("rescore", "re-score a saved snapshot without the browser", cmd_rescore, output=True)
+    p.add_argument("snapshot", help="a snapshot-*.json file from an earlier scan")
+    p.add_argument(
+        "-c", "--config", default=None, help="also apply reference prices from this config"
+    )
+    add("demo", "try it on bundled sample data", cmd_demo, output=True)
+    return ap
 
 
 def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(prog="mpdeals", description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = ap.add_subparsers(dest="cmd", required=True)
-
-    def common(p, needs_config=False):
-        if needs_config:
-            p.add_argument("-c", "--config", default="config.toml")
-        p.add_argument("-o", "--out", default="reports")
-        p.add_argument("--threshold", type=float, default=None,
-                       help=f"minimum score to report (default {score.WEIGHTS['report_threshold']})")
-        p.add_argument("--no-open", action="store_true", help="don't open the HTML report")
-        return p
-
-    common(sub.add_parser("login", help="log in once"), True).set_defaults(fn=cmd_login)
-    p = common(sub.add_parser("scan", help="run saved searches"), True)
-    p.add_argument("--only", nargs="*", help="run only these search names")
-    p.add_argument("--force", action="store_true", help="ignore the minimum gap between runs")
-    p.set_defaults(fn=cmd_scan)
-    p = common(sub.add_parser("rescore", help="re-score a saved snapshot"))
-    p.add_argument("snapshot")
-    p.set_defaults(fn=cmd_rescore)
-    common(sub.add_parser("demo", help="score bundled sample data")).set_defaults(fn=cmd_demo)
-
-    args = ap.parse_args(argv)
-    args.fn(args)
+    args = build_parser().parse_args(argv)
+    try:
+        args.fn(args)
+    except KeyboardInterrupt:
+        raise SystemExit("\nStopped.") from None
 
 
 if __name__ == "__main__":

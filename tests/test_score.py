@@ -44,8 +44,9 @@ def test_deal_price_and_history():
 
 
 def test_sample_snapshot_finds():
-    data = json.loads(resources.files("mpdeals").joinpath("sample_snapshot.json").read_text())
-    listings = [l for n, c in data["cards"].items() for l in parse_cards(c, n)]
+    sample = resources.files("mpdeals").joinpath("sample_snapshot.json")
+    data = json.loads(sample.read_text())
+    listings = [x for n, c in data["cards"].items() for x in parse_cards(c, n)]
     titles = {s.listing.title for s in finds(score_all(listings, data["deal_prices"]))}
     assert "Trek road bike - moving, must go" in titles
     assert "Giant mountain bike medium frame" in titles

@@ -32,30 +32,77 @@ WEIGHTS = {
     "price_cut_min_pct": 15,
     "below_similar_per_pct": 0.9,  # 60% under median -> 54 points
     "below_similar_min_pct": 30,
-    "min_similar": 4,
-    "similar_cutoff": 0.6,  # how alike two titles must be (0-1)  # need this many comparable listings for a median
+    "min_similar": 4,  # need this many comparable listings for a median
+    "similar_cutoff": 0.6,  # how alike two titles must be (0-1)
     "under_deal_price": 30,
+    # Used things normally go for 50-70% of new, so only reward bigger gaps.
+    "below_new_min_pct": 55,
+    "below_new_per_pct": 1.5,  # points = (pct - 50) * this: 70% under -> 30, 90% under -> 60
     "dropped_since_last_scan": 20,
     "placeholder_price": -40,
+    "pending": -50,
+    "sold": -100,
+    "rental": -60,
     "report_threshold": 35,
 }
 
 POSITIVE_KEYWORDS = {
-    "must go": 12, "need gone": 12, "quick sale": 10, "moving": 10,
-    "emigrating": 12, "clearance": 8, "job lot": 10, "bundle": 6,
-    "collection only": 4, "urgent": 8, "free": 10, "giveaway": 10,
-    "brand new": 6, "bnib": 8, "sealed": 6, "unopened": 6, "never used": 6,
-    "ono": 3, "offers": 3,
+    "must go": 12,
+    "need gone": 12,
+    "needs gone": 12,
+    "quick sale": 10,
+    "moving": 10,
+    "emigrating": 12,
+    "clearance": 8,
+    "job lot": 10,
+    "bundle": 6,
+    "collection only": 4,
+    "urgent": 8,
+    "free": 10,
+    "giveaway": 10,
+    "brand new": 6,
+    "bnib": 8,
+    "sealed": 6,
+    "unopened": 6,
+    "never used": 6,
+    "ono": 3,
+    "offers": 3,
 }
 NEGATIVE_KEYWORDS = {
-    "wanted": -100, "looking for": -100, "wtb": -100, "iso": -60,
-    "swap": -20, "trade": -15, "for parts": -25, "broken": -25,
-    "faulty": -25, "not working": -25, "spares": -15, "repair": -10,
-    "for rent": -100, "to let": -100,
+    "wanted": -100,
+    "looking for": -100,
+    "wtb": -100,
+    "iso": -60,
+    "swap": -20,
+    "trade": -15,
+    "for parts": -25,
+    "broken": -25,
+    "faulty": -25,
+    "not working": -25,
+    "spares": -15,
+    "repair": -10,
+    "for rent": -100,
+    "to let": -100,
 }
 
-STOPWORDS = {"for", "the", "and", "with", "in", "a", "of", "to", "new", "used",
-             "sale", "good", "condition", "great", "excellent", "x"}
+STOPWORDS = {
+    "for",
+    "the",
+    "and",
+    "with",
+    "in",
+    "a",
+    "of",
+    "to",
+    "new",
+    "used",
+    "sale",
+    "good",
+    "condition",
+    "great",
+    "excellent",
+    "x",
+}
 # Prices sellers type when they mean "message me": €1, €12, €123, €1234 ...
 PLACEHOLDER_PRICES = {1, 12, 123, 1234, 12345, 111, 1111, 99999, 999999}
 
@@ -66,6 +113,9 @@ class Scored:
     score: float = 0
     reasons: list[str] = field(default_factory=list)
     similar_median: float | None = None
+    is_new: bool = False  # not seen in any earlier scan
+    reference_price: float | None = None  # new/retail price elsewhere, if known
+    reference_source: str = ""
 
     def add(self, points: float, reason: str) -> None:
         self.score += points
@@ -80,8 +130,8 @@ def tokens(title: str) -> set[str]:
 def _idf(pool: list[Listing]) -> dict[str, float]:
     """Rare words (brands, models) count more than common ones ("bike")."""
     df: dict[str, int] = {}
-    for l in pool:
-        for t in tokens(l.title):
+    for listing in pool:
+        for t in tokens(listing.title):
             df[t] = df.get(t, 0) + 1
     n = len(pool)
     # +1 keeps words found in every title (usually the search term) slightly above 0.
@@ -97,14 +147,20 @@ def similarity(a: set[str], b: set[str], idf: dict[str, float]) -> float:
     return sum(idf.get(t, 0) for t in a & b) / min(wa, wb)
 
 
-def similar_median(target: Listing, pool: list[Listing],
-                   idf: dict[str, float] | None = None) -> tuple[float | None, int]:
+def similar_median(
+    target: Listing, pool: list[Listing], idf: dict[str, float] | None = None
+) -> tuple[float | None, int]:
     """Median price of listings whose titles are about the same thing."""
     idf = _idf(pool) if idf is None else idf
     t = tokens(target.title)
     prices = []
     for other in pool:
-        if other.id == target.id or not other.price or other.price in PLACEHOLDER_PRICES:
+        if (
+            other.id == target.id
+            or not other.price
+            or other.price in PLACEHOLDER_PRICES
+            or other.status
+        ):
             continue
         if similarity(t, tokens(other.title), idf) >= WEIGHTS["similar_cutoff"]:
             prices.append(other.price)
@@ -128,10 +184,22 @@ def score_listing(
     deal_price: float | None = None,
     previous_price: float | None = None,
     idf: dict[str, float] | None = None,
+    reference=None,  # reference.Reference: new/retail price elsewhere
 ) -> Scored:
     s = Scored(listing)
     p = listing.price
     cur = listing.currency
+
+    for st in listing.status:
+        if st in ("pending", "sold", "rental"):
+            s.add(
+                WEIGHTS[st],
+                {
+                    "pending": "marked pending",
+                    "sold": "already sold",
+                    "rental": "rental, not a sale",
+                }[st],
+            )
 
     if p is None:
         s.reasons.append("no price shown")
@@ -143,8 +211,11 @@ def score_listing(
     if p and listing.original_price:
         pct = 100 * (1 - p / listing.original_price)
         if pct >= WEIGHTS["price_cut_min_pct"]:
-            s.add(pct * WEIGHTS["price_cut_per_pct"],
-                  f"Seller cut the price {pct:.0f}% ({cur}{listing.original_price:g} to {cur}{p:g})")
+            was = listing.original_price
+            s.add(
+                pct * WEIGHTS["price_cut_per_pct"],
+                f"Seller cut the price {pct:.0f}% ({cur}{was:g} to {cur}{p:g})",
+            )
 
     if p and p not in PLACEHOLDER_PRICES:
         med, n = similar_median(listing, pool, idf)
@@ -152,15 +223,33 @@ def score_listing(
         if med:
             pct = 100 * (1 - p / med)
             if pct >= WEIGHTS["below_similar_min_pct"]:
-                s.add(pct * WEIGHTS["below_similar_per_pct"],
-                      f"{pct:.0f}% below the median of {n} similar listings ({cur}{med:g})")
+                s.add(
+                    pct * WEIGHTS["below_similar_per_pct"],
+                    f"{pct:.0f}% below the median of {n} similar listings ({cur}{med:g})",
+                )
+
+    if p and reference and reference.price > p:
+        pct = 100 * (1 - p / reference.price)
+        s.reference_price = reference.price
+        s.reference_source = reference.source
+        if pct >= WEIGHTS["below_new_min_pct"]:
+            s.add(
+                (pct - 50) * WEIGHTS["below_new_per_pct"],
+                f"{pct:.0f}% under the new price ({cur}{reference.price:,.0f}, {reference.source})",
+            )
+        else:
+            s.reasons.append(
+                f"{pct:.0f}% under new ({cur}{reference.price:,.0f}, {reference.source})"
+            )
 
     if p is not None and deal_price is not None and 0 < p <= deal_price:
         s.add(WEIGHTS["under_deal_price"], f"Under your deal price of {cur}{deal_price:g}")
 
     if p is not None and previous_price and p < previous_price:
-        s.add(WEIGHTS["dropped_since_last_scan"],
-              f"Dropped from {cur}{previous_price:g} since the last scan")
+        s.add(
+            WEIGHTS["dropped_since_last_scan"],
+            f"Dropped from {cur}{previous_price:g} since the last scan",
+        )
 
     text = " ".join([listing.title, *listing.extra])
     for kw, pts in keyword_hits(text, POSITIVE_KEYWORDS):
@@ -178,7 +267,9 @@ def score_all(
     listings: list[Listing],
     deal_prices: dict[str, float | None] | None = None,
     previous_prices: dict[str, float] | None = None,
+    references: dict | None = None,  # {listing id: reference.Reference}
 ) -> list[Scored]:
+    references = references or {}
     deal_prices = deal_prices or {}
     previous_prices = previous_prices or {}
     by_search: dict[str, list[Listing]] = {}
@@ -188,8 +279,16 @@ def score_all(
     for search, pool in by_search.items():
         idf = _idf(pool)
         for lst in pool:
-            out.append(score_listing(lst, pool, deal_prices.get(search),
-                                     previous_prices.get(lst.id), idf))
+            out.append(
+                score_listing(
+                    lst,
+                    pool,
+                    deal_prices.get(search),
+                    previous_prices.get(lst.id),
+                    idf,
+                    references.get(lst.id),
+                )
+            )
     out.sort(key=lambda s: s.score, reverse=True)
     return out
 

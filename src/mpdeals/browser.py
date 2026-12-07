@@ -76,7 +76,9 @@ def _context(p, cfg: BrowserConfig, headless: bool):
     profile = Path(cfg.profile_dir).expanduser()
     profile.mkdir(parents=True, exist_ok=True)
     return p.chromium.launch_persistent_context(
-        str(profile), headless=headless, viewport={"width": 1280, "height": 900},
+        str(profile),
+        headless=headless,
+        viewport={"width": 1280, "height": 900},
         locale="en-IE",
     )
 

@@ -1,0 +1,27 @@
+name: Scan finds nothing / wrong prices
+description: Marketplace changed and the scanner can't read listings properly
+labels: [parser]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Marketplace changes its page often, so this is the most useful report you can send.
+        **Don't paste anything personal** (your name, profile links, messages).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: e.g. "0 cards", "prices all show ?", "titles are the location"
+    validations:
+      required: true
+  - type: textarea
+    id: cards
+    attributes:
+      label: Two or three raw cards
+      description: Open the newest `~/.mpdeals/data/snapshot-*.json` and paste a few entries from `cards`.
+      render: json
+  - type: input
+    id: version
+    attributes:
+      label: mpdeals version and country
+      placeholder: "mpdeals 0.2.0, Ireland"
