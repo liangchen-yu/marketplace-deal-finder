@@ -6,6 +6,14 @@
   first screen of each search and gets coverage by splitting searches into
   `price_bands` and `categories` slices, newest first. Logged-in mode stays
   available as `mode = "logged_in"`.
+- Photo tagging: free local CLIP model, your own trained probe, or the Claude
+  vision API. Use `photo_shows` to filter searches by what the photo shows, and a
+  "Photo shows" filter in the report. Vague titles are compared by photo.
+- Learn ML with your own data: `mpdeals label` (a local labelling page), `mpdeals
+  dataset` (export ImageFolder train/val), and `learn/` beginner scripts (zero-shot
+  vs linear probe vs fine-tuned MobileNet, CPU-friendly).
+- Pictures: demo listings have sample drawings; scans save listing photos and
+  embed them in reports, because Facebook photo links expire.
 - `channel = "chrome"` uses an installed Chrome or Edge instead of Playwright's browser.
 - Compare listings against what they cost new: your own `[[reference]]` prices
   in config, or eBay new-item prices through eBay's official API (optional, free key).

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from pathlib import Path
@@ -17,6 +18,9 @@ CREATE TABLE IF NOT EXISTS seen (
   last_price REAL
 );
 CREATE TABLE IF NOT EXISTS runs (started REAL);
+CREATE TABLE IF NOT EXISTS photo_tags (key TEXT PRIMARY KEY, tags TEXT);
+CREATE TABLE IF NOT EXISTS listing_tags (id TEXT PRIMARY KEY, tags TEXT, tagger TEXT);
+CREATE TABLE IF NOT EXISTS labels (id TEXT PRIMARY KEY, label TEXT, guess TEXT, labelled REAL);
 CREATE TABLE IF NOT EXISTS reference_cache (query TEXT PRIMARY KEY, price REAL, fetched REAL);
 """
 
@@ -67,3 +71,46 @@ class Store:
             "INSERT OR REPLACE INTO reference_cache VALUES (?, ?, ?)", (query, price, time.time())
         )
         self.db.commit()
+
+    def cached_tags(self, key: str) -> list[str] | None:
+        row = self.db.execute("SELECT tags FROM photo_tags WHERE key = ?", (key,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def save_tags(self, key: str, tags: list[str]) -> None:
+        self.db.execute("INSERT OR REPLACE INTO photo_tags VALUES (?, ?)", (key, json.dumps(tags)))
+        self.db.commit()
+
+    # --- for the labelling page and dataset export -------------------------
+
+    def save_listing_tags(self, tags: dict[str, list[str]], tagger: str) -> None:
+        self.db.executemany(
+            "INSERT OR REPLACE INTO listing_tags VALUES (?, ?, ?)",
+            [(k, json.dumps(v), tagger) for k, v in tags.items()],
+        )
+        self.db.commit()
+
+    def photos_to_label(self) -> list[dict]:
+        rows = self.db.execute("""
+            SELECT s.id, s.title, t.tags, l.label FROM seen s
+            LEFT JOIN listing_tags t ON t.id = s.id
+            LEFT JOIN labels l ON l.id = s.id
+            ORDER BY s.first_seen DESC""")
+        return [
+            {
+                "id": r[0],
+                "title": r[1] or "",
+                "guess": (json.loads(r[2]) if r[2] else [])[:1],
+                "label": r[3],
+            }
+            for r in rows
+        ]
+
+    def save_label(self, listing_id: str, label: str, guess: str = "") -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO labels VALUES (?, ?, ?, ?)",
+            (listing_id, label, guess, time.time()),
+        )
+        self.db.commit()
+
+    def all_labels(self) -> list[tuple[str, str, str]]:
+        return list(self.db.execute("SELECT id, label, guess FROM labels ORDER BY id"))

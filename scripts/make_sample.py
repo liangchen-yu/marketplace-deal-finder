@@ -12,14 +12,15 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parent.parent / "src/mpdeals/sample_snapshot.json"
 random.seed(7)
 
+# (word in title, drawing, photo tag the demo pretends a tagger gave it)
 ICONS = [
-    ("bike", "🚲"),
-    ("sofa", "🛋️"),
-    ("boxes", "📦"),
-    ("soil", "🪴"),
-    ("desk", "🪑"),
-    ("books", "📚"),
-    ("clothes", "👕"),
+    ("bike", "🚲", "bicycle"),
+    ("sofa", "🛋️", "sofa"),
+    ("boxes", "📦", "boxes"),
+    ("soil", "🪴", "plant"),
+    ("desk", "🪑", "desk"),
+    ("books", "📚", "books"),
+    ("clothes", "👕", "clothes"),
 ]
 PALETTE = [
     ("#dbe9f6", "#a9c8e8"),
@@ -30,8 +31,9 @@ PALETTE = [
 ]
 
 
-def picture(title: str) -> str:
-    icon = next((i for k, i in ICONS if k in title.lower()), "🏷️")
+def picture(title: str, what: str | None = None) -> str:
+    key = (what or title).lower()
+    icon = next((i for k, i, _ in ICONS if k in key), "🏷️")
     a, b = PALETTE[sum(map(ord, title)) % len(PALETTE)]
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">'
@@ -50,13 +52,16 @@ cards: dict[str, list[dict]] = {"Bikes Dublin": [], "Free stuff Dublin": []}
 n = 1000
 
 
-def card(price, title, loc="Dublin, D"):
+def card(price, title, loc="Dublin, D", photo_of=None):
+    """photo_of: what the picture shows when the title doesn't say."""
     global n
     n += 1
+    key = (photo_of or title).lower()
     return {
         "href": f"/marketplace/item/{n}/?ref=search",
         "text": f"{price}\n{title}\n{loc}",
-        "img": picture(title),
+        "img": picture(title, photo_of),
+        "photo_tags": [t for k, _, t in ICONS if k in key][:1],
     }
 
 
@@ -81,6 +86,8 @@ cards["Bikes Dublin"] += [
     card("€50", "WANTED road bike"),
     card("€90", "Carrera road bike for parts"),
     card("€70", "Raleigh kids bike 20 inch"),
+    # Title says nothing useful; only the photo shows it's a bike.
+    card("€60", "Selling as pictured, collection only", "Clontarf, D", photo_of="bike"),
 ]
 for t in [
     "Sofa, collection only",
@@ -97,7 +104,8 @@ for t in [
 OUT.write_text(
     json.dumps(
         {
-            "_note": "Made-up data for `mpdeals demo`. Not real listings; pictures are drawings.",
+            "_note": "Made-up data for `mpdeals demo`. Not real listings; pictures are drawings "
+            "and photo_tags are pretend tagger output.",
             "deal_prices": {"Bikes Dublin": 100, "Free stuff Dublin": None},
             "cards": cards,
         },

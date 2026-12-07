@@ -59,7 +59,19 @@ def _score_and_report(
 
     previous = store.previous([x.id for x in listings]) if store else {}
     last_prices = {k: v[0] for k, v in previous.items() if v[0] is not None}
-    scored = score.score_all(listings, deal_prices, last_prices, _references(cfg, listings, store))
+    photo_shows = {}
+    if cfg is not None and cfg.photos is not None:
+        from .photos import tag_listings
+
+        tags = tag_listings(listings, cfg.photos, store)
+        if store and cfg.photos.tagger != "none":
+            store.save_listing_tags(tags, cfg.photos.tagger)
+        for x in listings:
+            x.photo_tags = tags.get(x.id, x.photo_tags)
+        photo_shows = {s.name: s.photo_shows for s in cfg.searches if s.photo_shows}
+    scored = score.score_all(
+        listings, deal_prices, last_prices, _references(cfg, listings, store), photo_shows
+    )
     for s in scored:
         s.is_new = store is not None and s.listing.id not in previous
     t = score.WEIGHTS["report_threshold"] if threshold is None else threshold
@@ -161,6 +173,39 @@ def cmd_demo(args) -> None:
     )
 
 
+def cmd_label(args) -> None:
+    from . import config, labeling
+
+    cfg = config.load(args.config)
+    image_dir = cfg.data_path / "images"
+    store_path = cfg.data_path / "history.sqlite"
+    from .store import Store
+
+    n = len(labeling.items(Store(store_path), image_dir))
+    if not n:
+        raise SystemExit("No saved photos yet. Run `mpdeals scan` first (with save_images on).")
+    labeling.serve(store_path, image_dir, cfg.photos.labels, args.port, not args.no_open)
+
+
+def cmd_dataset(args) -> None:
+    from . import config, labeling
+    from .store import Store
+
+    cfg = config.load(args.config)
+    counts = labeling.export(
+        Store(cfg.data_path / "history.sqlite"), cfg.data_path / "images", Path(args.out), args.val
+    )
+    if not counts:
+        raise SystemExit("No labels yet. Run `mpdeals label` first.")
+    labels = sorted({lbl for _, lbl in counts})
+    print(f"{'category':<24}{'train':>7}{'val':>7}")
+    for lbl in labels:
+        tr, va = counts[("train", lbl)], counts[("val", lbl)]
+        warn = "   <- needs more (aim for 20+)" if tr < 10 else ""
+        print(f"{lbl:<24}{tr:>7}{va:>7}{warn}")
+    print(f"\nWrote {args.out}/. Next: learn/README.md")
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="mpdeals", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -205,6 +250,12 @@ def build_parser() -> argparse.ArgumentParser:
         "-c", "--config", default=None, help="also apply reference prices from this config"
     )
     add("demo", "try it on bundled sample data", cmd_demo, output=True)
+    p = add("label", "label your saved photos in a local web page", cmd_label, config=True)
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-open", action="store_true", help="don't open the page in a browser")
+    p = add("dataset", "export labelled photos as a training dataset", cmd_dataset, config=True)
+    p.add_argument("-o", "--out", default="dataset", help="output folder (default: dataset)")
+    p.add_argument("--val", type=float, default=0.2, help="share kept for testing (0.2)")
     return ap
 
 

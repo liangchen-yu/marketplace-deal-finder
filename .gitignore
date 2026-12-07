@@ -6,3 +6,6 @@ reports/
 config.toml
 *.sqlite
 snapshot-*.json
+dataset/
+my_probe.npz
+*.pt

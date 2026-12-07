@@ -47,6 +47,9 @@ main { padding: 16px 24px 40px; display: grid; gap: 16px;
          padding: 1px 9px; font-size: 13px; font-weight: 600; }
 .title { margin: 4px 0 2px; font-weight: 500; }
 .meta { color: var(--muted); font-size: 13px; }
+.tags { margin: 4px 0 2px; display: flex; flex-wrap: wrap; gap: 4px; }
+.tags span { font-size: 11px; border: 1px solid var(--line); border-radius: 10px; padding: 0 7px;
+             color: var(--muted); }
 .ref { font-size: 13px; margin: 2px 0; } .ref span { color: var(--muted); }
 .badge { background: var(--new); color: #fff; border-radius: 4px; padding: 0 5px; font-size: 11px;
          font-weight: 600; vertical-align: 2px; margin-left: 4px; }
@@ -62,6 +65,7 @@ footer { padding: 0 24px 24px; color: var(--muted); font-size: 12px; }
 </header>
 <div class="bar">
   <label>Search <select id="search"><option value="">All</option></select></label>
+  <label id="photowrap" hidden>Photo shows <select id="photo"><option value="">Anything</option></select></label>
   <label>Sort <select id="sort">
     <option value="score">Best score</option>
     <option value="price">Lowest price</option>
@@ -85,12 +89,19 @@ const money = (cur, v) => cur + Math.round(v).toLocaleString("en-IE");
 for (const name of [...new Set(D.items.map((i) => i.search))].sort()) {
   $("search").insertAdjacentHTML("beforeend", `<option>${esc(name)}</option>`);
 }
+const tags = [...new Set(D.items.flatMap((i) => i.photo_tags || []))].sort();
+if (tags.length) {
+  $("photowrap").hidden = false;
+  for (const t of tags) $("photo").insertAdjacentHTML("beforeend", `<option>${esc(t)}</option>`);
+}
 $("min").value = D.threshold;
 function render() {
   const min = +$("min").value, q = $("q").value.toLowerCase(), search = $("search").value;
+  const photo = $("photo").value;
   $("minv").textContent = min;
   let items = D.items.filter((i) => i.score >= min
     && (!search || i.search === search)
+    && (!photo || (i.photo_tags || []).includes(photo))
     && (!$("free").checked || i.price === 0)
     && (!$("new").checked || i.is_new)
     && (!q || i.title.toLowerCase().includes(q)));
@@ -110,13 +121,14 @@ function render() {
       <div class="body">
         <div class="top"><span class="price">${price}</span><span class="score" title="score">${Math.round(i.score)}</span></div>
         <div class="title">${esc(i.title)}${i.is_new ? '<span class="badge">NEW</span>' : ""}</div>
+        ${(i.photo_tags || []).length ? `<div class="tags">${i.photo_tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
         ${i.reference_price ? `<div class="ref">New: ${money(i.currency, i.reference_price)} <span>${esc(i.reference_source)}</span></div>` : ""}
         <div class="meta">${esc(i.location)}${i.location ? " · " : ""}${esc(i.search)}</div>
         <ul>${i.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
       </div></a>`;
   }).join("") : `<div class="empty">Nothing matches these filters.</div>`;
 }
-for (const id of ["search", "sort", "min", "free", "new", "q"]) $(id).addEventListener("input", render);
+for (const id of ["search", "photo", "sort", "min", "free", "new", "q"]) $(id).addEventListener("input", render);
 // Facebook photo links expire; show a note instead of a broken image.
 document.addEventListener("error", (e) => {
   if (e.target.tagName === "IMG") e.target.parentElement.classList.add("broken");

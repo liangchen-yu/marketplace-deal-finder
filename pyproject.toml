@@ -13,6 +13,13 @@ dependencies = []
 
 [project.optional-dependencies]
 browser = ["playwright>=1.45"]
+# Local photo tagger (CLIP). Large: PyTorch is ~1 GB installed.
+photos = ["open_clip_torch>=2.24", "torch>=2.2", "pillow>=10"]
+# Claude vision API photo tagger.
+claude = ["anthropic>=1.0", "pillow>=10"]
+# Everything for the learn/ scripts.
+learn = ["open_clip_torch>=2.24", "torch>=2.2", "torchvision>=0.17", "pillow>=10",
+         "scikit-learn>=1.4", "numpy>=1.26"]
 dev = ["pytest", "ruff"]
 
 [project.scripts]
@@ -30,3 +37,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+# Notebook-style scripts import inside cells on purpose.
+"learn/*.py" = ["E402"]

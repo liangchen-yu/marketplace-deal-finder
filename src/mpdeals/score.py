@@ -43,6 +43,7 @@ WEIGHTS = {
     "pending": -50,
     "sold": -100,
     "rental": -60,
+    "photo_mismatch": -100,  # photo doesn't show what the search's photo_shows asks for
     "report_threshold": 35,
 }
 
@@ -169,6 +170,22 @@ def similar_median(
     return statistics.median(prices), len(prices)
 
 
+def photo_median(target: Listing, pool: list[Listing]) -> tuple[float | None, int]:
+    tag = target.photo_tags[0]
+    prices = [
+        o.price
+        for o in pool
+        if o.id != target.id
+        and o.price
+        and o.price not in PLACEHOLDER_PRICES
+        and not o.status
+        and o.photo_tags[:1] == [tag]
+    ]
+    if len(prices) < WEIGHTS["min_similar"]:
+        return None, len(prices)
+    return statistics.median(prices), len(prices)
+
+
 def keyword_hits(text: str, table: dict[str, int]) -> list[tuple[str, int]]:
     text = f" {text.lower()} "
     hits = []
@@ -185,10 +202,21 @@ def score_listing(
     previous_price: float | None = None,
     idf: dict[str, float] | None = None,
     reference=None,  # reference.Reference: new/retail price elsewhere
+    photo_shows: list[str] | None = None,
 ) -> Scored:
     s = Scored(listing)
     p = listing.price
     cur = listing.currency
+    tags = listing.photo_tags
+
+    if photo_shows:
+        if not tags:
+            s.reasons.append("photo not checked")
+        elif not set(tags) & set(photo_shows):
+            s.add(
+                WEIGHTS["photo_mismatch"],
+                f"photo looks like {' / '.join(tags)}, not {' / '.join(photo_shows)}",
+            )
 
     for st in listing.status:
         if st in ("pending", "sold", "rental"):
@@ -219,13 +247,19 @@ def score_listing(
 
     if p and p not in PLACEHOLDER_PRICES:
         med, n = similar_median(listing, pool, idf)
+        what = "similar listings"
+        if med is None and tags and tags[0] != "other":
+            # Vague title ("selling, collection only")? Compare with listings whose
+            # photo shows the same thing instead.
+            med, n = photo_median(listing, pool)
+            what = f'listings whose photos also show "{tags[0]}"'
         s.similar_median = med
         if med:
             pct = 100 * (1 - p / med)
             if pct >= WEIGHTS["below_similar_min_pct"]:
                 s.add(
                     pct * WEIGHTS["below_similar_per_pct"],
-                    f"{pct:.0f}% below the median of {n} similar listings ({cur}{med:g})",
+                    f"{pct:.0f}% below the median of {n} {what} ({cur}{med:g})",
                 )
 
     if p and reference and reference.price > p:
@@ -268,8 +302,10 @@ def score_all(
     deal_prices: dict[str, float | None] | None = None,
     previous_prices: dict[str, float] | None = None,
     references: dict | None = None,  # {listing id: reference.Reference}
+    photo_shows: dict[str, list[str]] | None = None,  # {search name: wanted photo tags}
 ) -> list[Scored]:
     references = references or {}
+    photo_shows = photo_shows or {}
     deal_prices = deal_prices or {}
     previous_prices = previous_prices or {}
     by_search: dict[str, list[Listing]] = {}
@@ -287,6 +323,7 @@ def score_all(
                     previous_prices.get(lst.id),
                     idf,
                     references.get(lst.id),
+                    photo_shows.get(search),
                 )
             )
     out.sort(key=lambda s: s.score, reverse=True)

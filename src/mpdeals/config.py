@@ -22,6 +22,9 @@ class Search:
     # logged-out mode, where only the first screen of each search is visible.
     price_bands: list[float] = field(default_factory=list)
     categories: list[str] = field(default_factory=list)  # run once per category
+    # Only keep listings whose PHOTO shows one of these (needs [photos] tagger).
+    # Catches items whose title and category don't say what they are.
+    photo_shows: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -43,6 +46,7 @@ class Config:
     browser: BrowserConfig = field(default_factory=BrowserConfig)
     references: list = field(default_factory=list)  # reference.ManualReference
     ebay: dict = field(default_factory=dict)
+    photos: object = None  # photos.PhotoConfig
     data_dir: str = "~/.mpdeals/data"
     report_threshold: float | None = None
 
@@ -94,7 +98,18 @@ def load(path: str | Path) -> Config:
             raise SystemExit(f"{path}: search '{s.name}' has a negative price band")
         if not (s.url or s.location):
             raise SystemExit(f"{path}: search '{s.name}' needs a location or a url")
+    from .photos import PhotoConfig
     from .reference import ManualReference
+
+    photos = _build(PhotoConfig, dict(raw.get("photos", {})), f"{path} [photos]")
+    if photos.tagger not in ("none", "clip", "probe", "claude"):
+        raise SystemExit(f'{path}: [photos] tagger must be "none", "clip", "probe" or "claude"')
+    for s in searches:
+        unknown = set(s.photo_shows) - set(photos.labels)
+        if unknown:
+            raise SystemExit(
+                f"{path}: search '{s.name}' photo_shows {sorted(unknown)} isn't in [photos] labels"
+            )
 
     references = [
         _build(ManualReference, r, f"{path} [[reference]] #{i + 1}")
@@ -104,6 +119,7 @@ def load(path: str | Path) -> Config:
         searches=searches,
         references=references,
         ebay=dict(raw.get("ebay", {})),
+        photos=photos,
         browser=_build(BrowserConfig, b, f"{path} [browser]"),
         data_dir=raw.get("data_dir", "~/.mpdeals/data"),
         report_threshold=raw.get("report_threshold"),

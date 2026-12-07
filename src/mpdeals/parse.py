@@ -52,6 +52,7 @@ class Listing:
     search: str = ""  # name of the saved search that found it
     extra: list[str] = field(default_factory=list)
     status: list[str] = field(default_factory=list)  # e.g. ["pending"], ["rental"]
+    photo_tags: list[str] = field(default_factory=list)  # what the photo shows, best first
 
     @property
     def is_free(self) -> bool:
@@ -124,6 +125,7 @@ def parse_card(card: dict, search: str = "") -> Listing | None:
         search=search,
         extra=rest[2:],
         status=status,
+        photo_tags=list(card.get("photo_tags", [])),
     )
 
 

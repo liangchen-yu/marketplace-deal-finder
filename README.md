@@ -109,6 +109,42 @@ It searches for the cleaned-up listing title, takes the median price of new
 items, and caches results for a week. Marketplace titles are messy, so treat
 these as ballparks.
 
+## Filter by what the photo shows
+
+Lots of sellers write "for sale" or "as pictured" and never choose a category.
+Turn on a photo tagger and each saved photo gets a tag like `bicycle` or
+`sofa`. You can then filter the report by it, or keep only matching listings
+in a search:
+
+```toml
+[photos]
+tagger = "clip"
+
+[[search]]
+name = "Free bikes, however they're listed"
+location = "dublin"
+category = "free"
+photo_shows = ["bicycle"]
+```
+
+| Tagger | Install | Speed | Cost | Notes |
+| --- | --- | --- | --- | --- |
+| `clip` | `pip install -e ".[photos]"`, about 1.5 GB, plus a one-off 600 MB model download | about 0.1 to 0.3 s per photo on a laptop CPU | Free | Runs offline, so photos stay on your computer. Good at broad categories, weaker at fine detail |
+| `probe` | same as `clip` | same | Free | **Your own model**, trained on your labels. See [learn/](learn/README.md) |
+| `claude` | `pip install -e ".[claude]"`, small | about 1 to 3 s per photo | about $2 per 1,000 photos on Opus 5.5, or about 5 cents on Haiku 5.5 (`claude_model`) | Most accurate. Photos are sent to Anthropic. Sign in with `ant auth login` or set `ANTHROPIC_API_KEY` |
+
+Costs are rough estimates for small (384 px) photos. Tags are cached, so each
+photo is only tagged once. When a title is too vague to compare, the price
+is compared with listings whose photos show the same thing.
+
+## Train your own model
+
+New to ML? [learn/README.md](learn/README.md) walks you through it in plain words:
+label your saved photos with `mpdeals label`, export them with `mpdeals dataset`,
+train a linear probe and fine-tune a small network on a CPU, and compare each
+with off-the-shelf CLIP. Then switch the tool to `tagger = "probe"` to use your
+own model.
+
 ## The report
 
 Each scan writes `reports/finds-<time>.html` and a `.csv`. In the page you can

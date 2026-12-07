@@ -6,7 +6,7 @@ from mpdeals.cli import main
 def test_demo_writes_reports(tmp_path, capsys):
     main(["demo", "--no-open", "-o", str(tmp_path)])
     out = capsys.readouterr().out
-    assert "finds out of 43 listings" in out
+    assert "finds out of 44 listings" in out
     assert "under the new price" in out  # the made-up Trek reference
     html = next(tmp_path.glob("*.html")).read_text()
     assert '"items"' in html and "</script>" in html

@@ -111,6 +111,8 @@ def write_html(scored: list[Scored], total: int, threshold: float, path: Path) -
                 "is_new": s.is_new,
                 "reference_price": s.reference_price,
                 "reference_source": s.reference_source,
+                "photo_tags": x.photo_tags,
+                "id": x.id,
             }
         )
     n_finds = sum(1 for i in items if i["score"] >= threshold)

@@ -74,3 +74,12 @@ def test_example_defaults_to_logged_out_and_mode_is_checked(tmp_path):
     p.write_text('[browser]\nmode = "sneaky"\n[[search]]\nname = "a"\n')
     with pytest.raises(SystemExit, match="mode must be"):
         config.load(p)
+
+
+def test_photo_shows_must_be_a_known_label(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('[photos]\ntagger = "clip"\n[[search]]\nname = "a"\nphoto_shows = ["unicorn"]\n')
+    with pytest.raises(SystemExit, match="unicorn"):
+        config.load(p)
+    p.write_text('[photos]\ntagger = "clip"\n[[search]]\nname = "a"\nphoto_shows = ["bicycle"]\n')
+    assert config.load(p).searches[0].photo_shows == ["bicycle"]
