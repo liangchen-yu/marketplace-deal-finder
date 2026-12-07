@@ -1,0 +1,31 @@
+# Copy to config.toml and edit. config.toml is git-ignored.
+
+# Minimum score for a listing to appear in the report (default 35).
+# report_threshold = 35
+
+[browser]
+profile_dir = "~/.mpdeals/profile"   # your login lives here, never in this repo
+headless = false                     # watch it work; set true once you trust it
+max_scrolls = 6                      # scrolls per search (~20-25 cards each)
+max_listings_per_search = 150
+delay_seconds = [3, 8]               # random pause between actions
+min_minutes_between_runs = 30
+
+# One block per saved search. `location` is the word or number that appears in
+# the Marketplace URL after /marketplace/ when you pick your area (e.g. "dublin",
+# "cork", or a long number). If a filter doesn't work, set it up by hand on
+# Marketplace and paste the whole URL into `url` instead.
+
+[[search]]
+name = "Bikes Dublin"
+location = "dublin"
+query = "bike"
+max_price = 600
+deal_price = 100          # anything at or under this gets a boost
+radius_km = 20
+days_since_listed = 7
+
+[[search]]
+name = "Free stuff Dublin"
+location = "dublin"
+category = "free"

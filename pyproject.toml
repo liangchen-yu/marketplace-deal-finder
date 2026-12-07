@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mpdeals"
+version = "0.1.0"
+description = "Scan your own Facebook Marketplace searches and surface free, discounted and unusually cheap listings worth a manual look."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+browser = ["playwright>=1.45"]
+dev = ["pytest"]
+
+[project.scripts]
+mpdeals = "mpdeals.cli:main"
+
+[tool.setuptools.package-data]
+mpdeals = ["sample_snapshot.json"]
