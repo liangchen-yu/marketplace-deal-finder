@@ -1,20 +1,25 @@
-"""Collect listing cards by driving YOUR OWN logged-in browser, slowly.
+"""Collect listing cards from Marketplace in a real browser, slowly.
 
-How it works:
-- `mpdeals login` opens a normal Chromium window with a dedicated profile
-  folder. You log in to Facebook by hand. Your password never touches this tool.
-- `mpdeals scan` reopens that profile, visits each saved search URL, scrolls a
-  few times with random human-like pauses, and reads the visible cards.
+Two modes (`[browser] mode` in config.toml):
 
-It reads only what you would see on screen, one page at a time, and never runs
-searches in parallel. Even so, Meta's terms forbid automated collection, so
-your account could be rate limited or restricted. Keep runs small and rare.
+- "logged_out" (default): a fresh browser with no Facebook account. Facebook
+  shows the first screen of results to visitors and then asks you to log in.
+  We read that first screen only, never scroll into or dismiss the login wall,
+  and get coverage by splitting each search into narrow slices (price bands,
+  newest first) that are each small enough to fit on one screen.
+- "logged_in": your own account, logged in once by hand with `mpdeals login`.
+  Scrolls a few times per search, so it sees more, but your account carries
+  the risk of being rate limited or restricted.
+
+Both read only what is on screen, one page at a time, never in parallel.
+Meta's terms forbid automated collection either way; keep runs small and rare.
 """
 
 from __future__ import annotations
 
 import random
 import time
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -73,13 +78,82 @@ def _pause(cfg: BrowserConfig) -> None:
 
 
 def _context(p, cfg: BrowserConfig, headless: bool):
+    """Logged in: your saved profile. Logged out: a throwaway browser with no cookies."""
+    opts = {"viewport": {"width": 1280, "height": 900}, "locale": "en-IE"}
+    launch = {"headless": headless}
+    if cfg.channel:  # e.g. "chrome" or "msedge": use the browser you already have
+        launch["channel"] = cfg.channel
+    if cfg.mode == "logged_out":
+        browser = p.chromium.launch(**launch)
+        ctx = browser.new_context(**opts)
+        ctx.on("close", lambda _: browser.close())
+        return ctx
     profile = Path(cfg.profile_dir).expanduser()
     profile.mkdir(parents=True, exist_ok=True)
-    return p.chromium.launch_persistent_context(
-        str(profile),
-        headless=headless,
-        viewport={"width": 1280, "height": 900},
-        locale="en-IE",
+    return p.chromium.launch_persistent_context(str(profile), **launch, **opts)
+
+
+def _bands(s: Search) -> list[tuple[float | None, float | None]]:
+    if not s.price_bands:
+        return [(s.min_price, s.max_price)]
+    lo_cap = s.min_price or 0
+    edges = sorted({e for e in s.price_bands if e > lo_cap} | {lo_cap})
+    if s.max_price is not None:
+        edges = [e for e in edges if e < s.max_price] + [s.max_price]
+    else:
+        edges.append(None)
+    return list(zip(edges, edges[1:], strict=False))
+
+
+def expand(searches: list[Search]) -> list[tuple[str, Search]]:
+    """Split each search into narrow slices: one per category and price band.
+
+    `price_bands = [0, 20, 50, 100]` becomes 0-20, 20-50, 50-100 and 100+
+    (capped by max_price); `categories = ["furniture", "electronics"]` repeats
+    that for each category. Each slice is sorted newest first, so one screen of
+    it shows the most recent listings in that narrow range.
+    Returns (parent search name, slice) pairs; results are merged per parent.
+    """
+    out = []
+    for s in searches:
+        if s.url or not (s.price_bands or s.categories):
+            out.append((s.name, s))
+            continue
+        for cat in s.categories or [s.category]:
+            for lo, hi in _bands(s):
+                parts = [p for p in (cat, _band_label(lo, hi) if s.price_bands else "") if p]
+                out.append(
+                    (
+                        s.name,
+                        replace(
+                            s,
+                            name=f"{s.name} [{' '.join(parts)}]",
+                            category=cat,
+                            min_price=lo,
+                            max_price=hi,
+                            sort_by="creation_time_descend",
+                            price_bands=[],
+                            categories=[],
+                        ),
+                    )
+                )
+    return out
+
+
+def _band_label(lo, hi) -> str:
+    return f"{lo:g}-{hi:g}" if hi is not None else f"{lo:g}+"
+
+
+def _login_wall(page) -> bool:
+    """True if Facebook sent us to its login page or put a login dialog over the results.
+    We only detect it so we can stop; we never close or hide it."""
+    if "/login" in page.url:
+        return True
+    return bool(
+        page.evaluate(
+            """() => !!document.querySelector('[role="dialog"] input[name="email"], '
+             + '[role="dialog"] input[name="pass"]')"""
+        )
     )
 
 
@@ -95,6 +169,11 @@ def _playwright():
 
 
 def login(cfg: BrowserConfig) -> None:
+    if cfg.mode == "logged_out":
+        raise SystemExit(
+            'Your config uses mode = "logged_out", which needs no login. To use your own\n'
+            'account instead, set mode = "logged_in" under [browser] and run this again.'
+        )
     with _playwright() as p:
         ctx = _context(p, cfg, headless=False)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
@@ -104,31 +183,52 @@ def login(cfg: BrowserConfig) -> None:
     print(f"Saved login in {cfg.profile_dir}")
 
 
+def _read_cards(page, into: dict[str, dict]) -> None:
+    for c in page.evaluate(COLLECT_JS):
+        into.setdefault(c["href"].split("?")[0], c)
+
+
 def collect(searches: list[Search], cfg: BrowserConfig) -> dict[str, list[dict]]:
     """Return {search name: [raw card dicts]}."""
-    results: dict[str, list[dict]] = {}
+    logged_out = cfg.mode == "logged_out"
+    slices = expand(searches)
+    results: dict[str, dict[str, dict]] = {s.name: {} for s in searches}
+    walled = 0
     with _playwright() as p:
         ctx = _context(p, cfg, headless=cfg.headless)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        for i, s in enumerate(searches):
+        for i, (parent, s) in enumerate(slices):
             if i:
                 _pause(cfg)
             url = search_url(s)
             print(f"[{s.name}] {url}")
             page.goto(url, wait_until="domcontentloaded")
             _pause(cfg)
-            if "login" in page.url:
-                ctx.close()
-                raise SystemExit("Not logged in. Run `mpdeals login` first.")
             cards: dict[str, dict] = {}
-            for _ in range(cfg.max_scrolls):
-                for c in page.evaluate(COLLECT_JS):
-                    cards.setdefault(c["href"].split("?")[0], c)
-                if len(cards) >= cfg.max_listings_per_search:
-                    break
-                page.mouse.wheel(0, random.randint(1800, 3200))
-                _pause(cfg)
-            results[s.name] = list(cards.values())[: cfg.max_listings_per_search]
-            print(f"[{s.name}] {len(results[s.name])} cards")
+            if logged_out:
+                # First screen only. If a login wall is already up, take what is
+                # visible behind it (nothing, if Facebook redirected) and move on.
+                if "/login" not in page.url:
+                    _read_cards(page, cards)
+                if _login_wall(page):
+                    walled += 1
+            else:
+                if _login_wall(page):
+                    ctx.close()
+                    raise SystemExit("Not logged in. Run `mpdeals login` first.")
+                for _ in range(cfg.max_scrolls):
+                    _read_cards(page, cards)
+                    if len(cards) >= cfg.max_listings_per_search:
+                        break
+                    page.mouse.wheel(0, random.randint(1800, 3200))
+                    _pause(cfg)
+            for k, c in cards.items():
+                results[parent].setdefault(k, c)
+            print(f"[{s.name}] {len(cards)} cards")
         ctx.close()
-    return results
+    if logged_out and walled and not any(results.values()):
+        print(
+            "Facebook asked for a login before showing any listings. Try again later, "
+            'or switch to mode = "logged_in" in config.toml.'
+        )
+    return {k: list(v.values())[: cfg.max_listings_per_search * 4] for k, v in results.items()}

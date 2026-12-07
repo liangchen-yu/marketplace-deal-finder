@@ -2,6 +2,11 @@
 
 ## 0.2.0
 
+- Logged-out mode, now the default: no Facebook account needed. Reads only the
+  first screen of each search and gets coverage by splitting searches into
+  `price_bands` and `categories` slices, newest first. Logged-in mode stays
+  available as `mode = "logged_in"`.
+- `channel = "chrome"` uses an installed Chrome or Edge instead of Playwright's browser.
 - Compare listings against what they cost new: your own `[[reference]]` prices
   in config, or eBay new-item prices through eBay's official API (optional, free key).
 - Interactive report: filter by search, minimum score, free only, new only, title;

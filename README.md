@@ -15,7 +15,7 @@ costs new.**
 > Meta's terms of service don't allow automated collection from Facebook.
 > Using this tool can get your account rate limited, checkpointed or banned.
 > It is built to keep that risk low (see [How it stays gentle](#how-it-stays-gentle)),
-> but the risk is yours. Use it for yourself and don't publish what you collect.
+> and by default it doesn't use an account at all, but the risk is yours. Use it for yourself and don't publish what you collect.
 
 ## Quick start
 
@@ -28,8 +28,32 @@ playwright install chromium
 
 mpdeals demo      # see a report from made-up sample data, no Facebook needed
 mpdeals init      # creates config.toml: set your area and searches
-mpdeals login     # log in to Facebook once, by hand, in the window that opens
 mpdeals scan      # run your searches and open the report
+```
+
+No Facebook account is needed by default. Already have Chrome or Edge? Set
+`channel = "chrome"` under `[browser]` and skip `playwright install chromium`.
+
+## Logged out or logged in
+
+| | `mode = "logged_out"` (default) | `mode = "logged_in"` |
+| --- | --- | --- |
+| Account | None | Yours, logged in once by hand with `mpdeals login` |
+| What it reads | The first screen of each search (Facebook asks visitors to log in after that) | Several screens per search |
+| How it covers more | Splits each search into narrow slices with `price_bands` and `categories`, newest first, and you run it regularly | Scrolling |
+| Risk | No account at risk; Facebook may still block visitors from time to time | Your account could be rate limited or restricted |
+
+Logged out, the tool reads only what Facebook shows before its login wall.
+It never closes, hides or works around that wall. To see more, add narrower
+slices or run it more often:
+
+```toml
+[[search]]
+name = "Bikes Dublin"
+location = "dublin"
+query = "bike"
+max_price = 600
+price_bands = [0, 50, 150, 300]   # 4 slices: 0-50, 50-150, 150-300, 300-600
 ```
 
 ## What counts as a find
@@ -107,8 +131,9 @@ search up by hand on Marketplace and paste the whole URL into `url`.
 
 ## How it stays gentle
 
-- Uses your own login in a normal, visible browser. It stores no password and uses no hidden APIs.
-- One search at a time, with random 3 to 8 second pauses and a few scrolls per search.
+- Needs no account by default. In logged-in mode it uses your own login in a normal
+  browser, with no stored password and no hidden APIs.
+- One page at a time, with random 3 to 8 second pauses. It never runs searches in parallel.
 - Caps listings per search, and won't run more than once every 30 minutes.
 - Only reads what's on screen. It never clicks into listings or messages anyone.
 

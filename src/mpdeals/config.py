@@ -18,10 +18,16 @@ class Search:
     days_since_listed: int | None = None
     sort_by: str = "creation_time_descend"
     url: str = ""  # paste a full Marketplace URL to override all of the above
+    # Split into narrow price slices, e.g. [0, 25, 50, 100, 250]. Used mostly in
+    # logged-out mode, where only the first screen of each search is visible.
+    price_bands: list[float] = field(default_factory=list)
+    categories: list[str] = field(default_factory=list)  # run once per category
 
 
 @dataclass
 class BrowserConfig:
+    mode: str = "logged_out"  # or "logged_in" (your own account, sees more)
+    channel: str = ""  # "chrome" / "msedge" to use an installed browser instead of Playwright's
     profile_dir: str = "~/.mpdeals/profile"
     headless: bool = False
     max_scrolls: int = 6
@@ -71,6 +77,8 @@ def load(path: str | Path) -> Config:
         if not 0 < lo <= hi:
             raise SystemExit(f"{path}: delay_seconds must be [low, high] with 0 < low <= high")
         b["delay_seconds"] = (float(lo), float(hi))
+    if b.get("mode", "logged_out") not in ("logged_out", "logged_in"):
+        raise SystemExit(f'{path}: [browser] mode must be "logged_out" or "logged_in"')
     searches = [
         _build(Search, s, f"{path} [[search]] #{i + 1}")
         for i, s in enumerate(raw.get("search", []))
@@ -81,6 +89,8 @@ def load(path: str | Path) -> Config:
     if len(set(names)) != len(names):
         raise SystemExit(f"{path}: each [[search]] needs a different name")
     for s in searches:
+        if s.price_bands and any(b < 0 for b in s.price_bands):
+            raise SystemExit(f"{path}: search '{s.name}' has a negative price band")
         if not (s.url or s.location):
             raise SystemExit(f"{path}: search '{s.name}' needs a location or a url")
     from .reference import ManualReference

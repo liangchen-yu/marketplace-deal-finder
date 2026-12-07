@@ -84,7 +84,7 @@ def cmd_init(args) -> None:
         raise SystemExit(f"{dest} already exists (use --force to overwrite).")
     example = resources.files("mpdeals").joinpath("config.example.toml").read_text("utf-8")
     dest.write_text(example, encoding="utf-8")
-    print(f"Wrote {dest}. Set your area and searches in it, then run `mpdeals login`.")
+    print(f"Wrote {dest}. Set your area and searches in it, then run `mpdeals scan`.")
 
 
 def cmd_login(args) -> None:
@@ -193,7 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("init", "create a config.toml to edit", cmd_init, config=True)
     p.add_argument("--force", action="store_true", help="overwrite an existing file")
-    add("login", "log in to Facebook once in a browser window", cmd_login, config=True)
+    add("login", "logged-in mode only: log in to Facebook once by hand", cmd_login, config=True)
     p = add(
         "scan", "run your saved searches and write a report", cmd_scan, config=True, output=True
     )

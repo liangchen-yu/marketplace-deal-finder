@@ -4,9 +4,16 @@
 # report_threshold = 35
 
 [browser]
+# "logged_out" (default): no Facebook account. Facebook shows only the first
+#   screen of results to visitors, so each search is split into narrow slices
+#   (price_bands / categories below) and only that first screen is read.
+# "logged_in": your own account (run `mpdeals login` once). Scrolls further and
+#   sees more, but your account carries the risk.
+mode = "logged_out"
+# channel = "chrome"                 # use your installed Chrome (or "msedge") instead
 profile_dir = "~/.mpdeals/profile"   # your login lives here, never in this repo
 headless = false                     # watch it work; set true once you trust it
-max_scrolls = 6                      # scrolls per search (~20-25 cards each)
+max_scrolls = 6                      # logged_in only: scrolls per search
 max_listings_per_search = 150
 delay_seconds = [3, 8]               # random pause between actions
 min_minutes_between_runs = 30
@@ -15,6 +22,10 @@ min_minutes_between_runs = 30
 # the Marketplace URL after /marketplace/ when you pick your area (e.g. "dublin",
 # "cork", or a long number). If a filter doesn't work, set it up by hand on
 # Marketplace and paste the whole URL into `url` instead.
+#
+# price_bands splits a search into slices, newest first: [0, 50, 150, 300]
+# means 0-50, 50-150, 150-300 and 300 up to max_price. More, narrower bands =
+# better coverage logged out, but more page loads (each with a pause).
 
 [[search]]
 name = "Bikes Dublin"
@@ -24,11 +35,21 @@ max_price = 600
 deal_price = 100          # anything at or under this gets a boost
 radius_km = 20
 days_since_listed = 7
+price_bands = [0, 50, 150, 300]
 
 [[search]]
 name = "Free stuff Dublin"
 location = "dublin"
 category = "free"
+
+# Without a query, `categories` runs one slice per category (and per band).
+# Category names are the word in the Marketplace URL, e.g. /marketplace/dublin/furniture
+[[search]]
+name = "Cheap furniture and electronics"
+location = "dublin"
+categories = ["furniture", "electronics"]
+max_price = 200
+price_bands = [0, 30, 80]
 
 # ---------------------------------------------------------------------------
 # Compare with what things cost new / elsewhere (both optional).
