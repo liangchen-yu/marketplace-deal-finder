@@ -18,6 +18,7 @@ Meta's terms forbid automated collection either way; keep runs small and rare.
 from __future__ import annotations
 
 import random
+import re
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -33,12 +34,47 @@ COLLECT_JS = """
   const out = [];
   for (const a of document.querySelectorAll('a[href*="/marketplace/item/"]')) {
     const img = a.querySelector('img');
-    out.push({href: a.getAttribute('href'), text: a.innerText || '',
-              img: img ? img.src : ''});
+    let src = '';
+    if (img) {
+      src = img.currentSrc || img.src || img.getAttribute('data-src') || '';
+      if (!src && img.srcset) src = img.srcset.split(',')[0].trim().split(' ')[0];
+      if (src.startsWith('data:')) src = '';  // lazy-load placeholder, not the photo
+    }
+    out.push({href: a.getAttribute('href'), text: a.innerText || '', img: src});
   }
   return out;
 }
 """
+ITEM_ID = re.compile(r"/marketplace/item/(\d+)")
+MAX_IMAGE_BYTES = 600_000
+
+
+def save_images(page, cards: dict[str, dict], image_dir: Path | None) -> int:
+    """Keep a copy of each listing photo. Facebook photo links expire after a while,
+    so without this, older reports lose their pictures. The browser has usually
+    loaded these already, so this is a cheap request to the same image server."""
+    if image_dir is None:
+        return 0
+    image_dir.mkdir(parents=True, exist_ok=True)
+    saved = 0
+    for c in cards.values():
+        m = ITEM_ID.search(c.get("href", ""))
+        src = c.get("img", "")
+        if not m or not src.startswith("http"):
+            continue
+        dest = image_dir / f"{m.group(1)}.jpg"
+        if not dest.exists():
+            try:
+                r = page.request.get(src, timeout=15_000)
+                body = r.body() if r.ok else b""
+            except Exception:
+                body = b""
+            if not body or len(body) > MAX_IMAGE_BYTES:
+                continue
+            dest.write_bytes(body)
+            saved += 1
+        c["img_file"] = str(dest)
+    return saved
 
 
 def search_url(s: Search) -> str:
@@ -188,8 +224,10 @@ def _read_cards(page, into: dict[str, dict]) -> None:
         into.setdefault(c["href"].split("?")[0], c)
 
 
-def collect(searches: list[Search], cfg: BrowserConfig) -> dict[str, list[dict]]:
-    """Return {search name: [raw card dicts]}."""
+def collect(
+    searches: list[Search], cfg: BrowserConfig, image_dir: Path | None = None
+) -> dict[str, list[dict]]:
+    """Return {search name: [raw card dicts]}. Photos are saved to image_dir if given."""
     logged_out = cfg.mode == "logged_out"
     slices = expand(searches)
     results: dict[str, dict[str, dict]] = {s.name: {} for s in searches}
@@ -222,9 +260,10 @@ def collect(searches: list[Search], cfg: BrowserConfig) -> dict[str, list[dict]]
                         break
                     page.mouse.wheel(0, random.randint(1800, 3200))
                     _pause(cfg)
+            photos = save_images(page, cards, image_dir) if cfg.save_images else 0
             for k, c in cards.items():
                 results[parent].setdefault(k, c)
-            print(f"[{s.name}] {len(cards)} cards")
+            print(f"[{s.name}] {len(cards)} cards, {photos} new photos")
         ctx.close()
     if logged_out and walled and not any(results.values()):
         print(

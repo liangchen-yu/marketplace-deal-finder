@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import csv
 import json
 from datetime import datetime
@@ -9,6 +10,23 @@ from importlib import resources
 from pathlib import Path
 
 from .score import Scored
+
+MIME = {b"\xff\xd8": "image/jpeg", b"\x89P": "image/png", b"RI": "image/webp", b"GI": "image/gif"}
+
+
+def picture(listing) -> str:
+    """Best picture for the report: the saved copy (embedded, so it never expires and
+    the report works offline), else Facebook's link, else nothing."""
+    if listing.image_file:
+        p = Path(listing.image_file)
+        try:
+            data = p.read_bytes()
+        except OSError:
+            data = b""
+        if data:
+            mime = MIME.get(data[:2], "image/jpeg")
+            return f"data:{mime};base64,{base64.b64encode(data).decode()}"
+    return listing.image
 
 
 def _price_text(s: Scored) -> str:
@@ -88,7 +106,7 @@ def write_html(scored: list[Scored], total: int, threshold: float, path: Path) -
                 "location": x.location,
                 "search": x.search,
                 "url": x.url,
-                "image": x.image,
+                "image": picture(x),
                 "reasons": s.reasons,
                 "is_new": s.is_new,
                 "reference_price": s.reference_price,

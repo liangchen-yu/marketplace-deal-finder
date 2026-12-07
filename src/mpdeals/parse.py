@@ -47,7 +47,8 @@ class Listing:
     original_price: float | None = None  # set when the card shows a cut price
     currency: str = "€"
     location: str = ""
-    image: str = ""
+    image: str = ""  # photo link from Facebook (expires after a while)
+    image_file: str = ""  # local copy saved at scan time, if any
     search: str = ""  # name of the saved search that found it
     extra: list[str] = field(default_factory=list)
     status: list[str] = field(default_factory=list)  # e.g. ["pending"], ["rental"]
@@ -119,6 +120,7 @@ def parse_card(card: dict, search: str = "") -> Listing | None:
         currency=currency,
         location=location,
         image=card.get("img", ""),
+        image_file=card.get("img_file", ""),
         search=search,
         extra=rest[2:],
         status=status,

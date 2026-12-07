@@ -17,6 +17,7 @@ max_scrolls = 6                      # logged_in only: scrolls per search
 max_listings_per_search = 150
 delay_seconds = [3, 8]               # random pause between actions
 min_minutes_between_runs = 30
+save_images = true                   # keep photos (Facebook's photo links expire)
 
 # One block per saved search. `location` is the word or number that appears in
 # the Marketplace URL after /marketplace/ when you pick your area (e.g. "dublin",

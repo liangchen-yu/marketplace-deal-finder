@@ -111,7 +111,7 @@ def cmd_scan(args) -> None:
         raise SystemExit(f"Last scan was recent. Try again in {mins:.0f} min (or --force).")
     store.mark_run()
 
-    raw = browser.collect(searches, cfg.browser)
+    raw = browser.collect(searches, cfg.browser, cfg.data_path / "images")
     deal_prices = {s.name: s.deal_price for s in searches}
     snap = cfg.data_path / f"snapshot-{datetime.now():%Y%m%d-%H%M%S}.json"
     snap.write_text(

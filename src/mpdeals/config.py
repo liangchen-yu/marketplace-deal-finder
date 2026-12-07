@@ -34,6 +34,7 @@ class BrowserConfig:
     max_listings_per_search: int = 150
     delay_seconds: tuple[float, float] = (3.0, 8.0)
     min_minutes_between_runs: int = 30
+    save_images: bool = True  # keep listing photos so old reports still show them
 
 
 @dataclass

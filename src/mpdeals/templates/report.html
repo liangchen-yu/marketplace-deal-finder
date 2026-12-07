@@ -33,7 +33,12 @@ main { padding: 16px 24px 40px; display: grid; gap: 16px;
         display: flex; flex-direction: column; transition: transform .1s; }
 .card:hover { transform: translateY(-2px); }
 .card:focus-visible { outline: 3px solid var(--accent); }
-.img { aspect-ratio: 4 / 3; background: var(--line) center / cover no-repeat; }
+.img { aspect-ratio: 4 / 3; background: var(--line); position: relative; overflow: hidden; }
+.img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.img .none { position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+             color: var(--muted); font-size: 13px; padding: 12px; }
+.img img + .none { display: none; }
+.img.broken img { display: none; } .img.broken .none { display: grid; }
 .body { padding: 10px 12px 12px; }
 .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .price { font-weight: 700; font-size: 18px; }
@@ -101,7 +106,7 @@ function render() {
     const price = i.price === null ? "?" : i.price === 0 ? "FREE"
       : money(i.currency, i.price) + (i.original_price ? `<s>${money(i.currency, i.original_price)}</s>` : "");
     return `<a class="card" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">
-      <div class="img" ${i.image ? `style="background-image:url('${esc(i.image)}')"` : ""}></div>
+      <div class="img">${i.image ? `<img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}<div class="none">${i.image ? "Photo link expired<br>open the listing to see it" : "No photo"}</div></div>
       <div class="body">
         <div class="top"><span class="price">${price}</span><span class="score" title="score">${Math.round(i.score)}</span></div>
         <div class="title">${esc(i.title)}${i.is_new ? '<span class="badge">NEW</span>' : ""}</div>
@@ -112,6 +117,10 @@ function render() {
   }).join("") : `<div class="empty">Nothing matches these filters.</div>`;
 }
 for (const id of ["search", "sort", "min", "free", "new", "q"]) $(id).addEventListener("input", render);
+// Facebook photo links expire; show a note instead of a broken image.
+document.addEventListener("error", (e) => {
+  if (e.target.tagName === "IMG") e.target.parentElement.classList.add("broken");
+}, true);
 render();
 </script>
 </body>
