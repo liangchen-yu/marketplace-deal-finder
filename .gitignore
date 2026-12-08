@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 reports/
 config.toml
+config.toml.bak
 *.sqlite
 snapshot-*.json
 dataset/
