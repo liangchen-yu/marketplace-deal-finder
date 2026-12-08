@@ -38,6 +38,10 @@ def _price_text(s: Scored) -> str:
     return f"{listing.currency}{listing.price:,.0f}"
 
 
+def _when(t: float | None) -> str:
+    return datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M") if t else ""
+
+
 def terminal(found: list[Scored], total: int) -> str:
     lines = [f"{len(found)} finds out of {total} listings"]
     for s in found:
@@ -64,6 +68,7 @@ def write_csv(found: list[Scored], path: Path) -> None:
                 "location",
                 "search",
                 "new",
+                "first_seen",
                 "new_price_elsewhere",
                 "reasons",
                 "url",
@@ -81,6 +86,7 @@ def write_csv(found: list[Scored], path: Path) -> None:
                     x.location,
                     x.search,
                     s.is_new,
+                    _when(s.first_seen),
                     s.reference_price,
                     "; ".join(s.reasons),
                     x.url,
@@ -109,6 +115,7 @@ def write_html(scored: list[Scored], total: int, threshold: float, path: Path) -
                 "image": picture(x),
                 "reasons": s.reasons,
                 "is_new": s.is_new,
+                "first_seen": s.first_seen,
                 "reference_price": s.reference_price,
                 "reference_source": s.reference_source,
                 "photo_tags": x.photo_tags,

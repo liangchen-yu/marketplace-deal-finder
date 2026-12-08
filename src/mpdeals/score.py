@@ -115,6 +115,7 @@ class Scored:
     reasons: list[str] = field(default_factory=list)
     similar_median: float | None = None
     is_new: bool = False  # not seen in any earlier scan
+    first_seen: float | None = None  # when a scan first saw it (Unix time); None = unknown
     reference_price: float | None = None  # new/retail price elsewhere, if known
     reference_source: str = ""
 

@@ -100,7 +100,7 @@ def serve(
         server.server_close()
 
 
-def _split(listing_id: str, val_share: float) -> str:
+def split_of(listing_id: str, val_share: float) -> str:
     """Same photo always lands in the same split, so results are comparable run to run."""
     h = int(hashlib.sha1(listing_id.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
     return "val" if h < val_share else "train"
@@ -115,7 +115,7 @@ def export(store: Store, image_dir: Path, out: Path, val_share: float = 0.2) -> 
         src = image_dir / f"{listing_id}.jpg"
         if label == SKIP or not src.exists():
             continue
-        split = _split(listing_id, val_share)
+        split = split_of(listing_id, val_share)
         dest = out / split / label.replace("/", "-")
         dest.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest / src.name)

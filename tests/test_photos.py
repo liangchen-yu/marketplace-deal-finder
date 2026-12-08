@@ -1,3 +1,5 @@
+import pytest
+
 from mpdeals.parse import Listing
 from mpdeals.photos import PhotoConfig, tag_listings
 from mpdeals.score import score_all
@@ -37,12 +39,24 @@ def test_vague_title_compared_by_photo():
 
 
 class FakeTagger:
+    labels = ["bicycle", "sofa", "lamp"]
+
     def __init__(self):
         self.calls = 0
+        self.batches = []
 
-    def tag(self, data):
-        self.calls += 1
-        return [("bicycle", 0.9)] if b"bike" in data else [("sofa", 0.8)]
+    def rank_batch(self, photos):
+        self.batches.append(len(photos))
+        out = []
+        for data in photos:
+            self.calls += 1
+            if b"broken" in data:
+                out.append(None)
+            elif b"bike" in data:
+                out.append([("bicycle", 0.9), ("lamp", 0.06), ("sofa", 0.04)])
+            else:
+                out.append([("sofa", 0.8), ("lamp", 0.15), ("bicycle", 0.05)])
+        return out
 
 
 def test_tagging_uses_saved_photos_and_cache(tmp_path):
@@ -69,7 +83,7 @@ def test_tagger_none_does_nothing():
 
 
 def test_label_export_builds_imagefolder_dataset(tmp_path):
-    from mpdeals.labeling import SKIP, _split, export
+    from mpdeals.labeling import SKIP, export, split_of
 
     images = tmp_path / "images"
     images.mkdir()
@@ -86,4 +100,86 @@ def test_label_export_builds_imagefolder_dataset(tmp_path):
         .read_text(encoding="utf-8")
         .startswith("id,label,tagger_guess,split")
     )
-    assert _split("123", 0.2) == _split("123", 0.2)  # stable between runs
+    assert split_of("123", 0.2) == split_of("123", 0.2)  # stable between runs
+
+
+def test_top_tags_respects_limits():
+    from mpdeals.photos import top_tags
+
+    ranking = [("bicycle", 0.6), ("lamp", 0.3), ("sofa", 0.1)]
+    assert top_tags(ranking, PhotoConfig(max_tags=2, min_confidence=0.25)) == ["bicycle", "lamp"]
+    assert top_tags(ranking, PhotoConfig(max_tags=1, min_confidence=0.25)) == ["bicycle"]
+    assert top_tags(ranking, PhotoConfig(max_tags=2, min_confidence=0.7)) == []
+
+
+def test_tagging_batches_skips_unreadable_and_caps(tmp_path, monkeypatch):
+    import mpdeals.photos as ph
+
+    monkeypatch.setattr(ph, "BATCH", 4)
+    listings = []
+    for i in range(10):
+        f = tmp_path / f"{i}.jpg"
+        f.write_bytes(b"broken" if i == 3 else f"bike {i}".encode())
+        listings.append(L(i, "x", 1, image_file=str(f)))
+    store = Store(tmp_path / "h.sqlite")
+    fake = FakeTagger()
+    tags = tag_listings(listings, PhotoConfig(tagger="clip", max_photos=9), store, tagger=fake)
+    assert fake.batches == [4, 4, 1]  # 9 photos (max_photos) in batches of 4
+    assert "3" not in tags and "9" not in tags  # unreadable photo; over the cap
+    assert tags["0"] == ["bicycle"]
+    fake2 = FakeTagger()
+    tags = tag_listings(listings, PhotoConfig(tagger="clip"), store, tagger=fake2)
+    assert fake2.calls == 2  # only the unreadable one and the one over the cap are retried
+
+
+def test_changing_prompts_or_labels_retags(tmp_path, monkeypatch):
+    import mpdeals.photos as ph
+
+    (tmp_path / "1.jpg").write_bytes(b"bike")
+    listing = [L(1, "x", 1, image_file=str(tmp_path / "1.jpg"))]
+    store = Store(tmp_path / "h.sqlite")
+    fake = FakeTagger()
+    tag_listings(listing, PhotoConfig(tagger="clip"), store, tagger=fake)
+    tag_listings(listing, PhotoConfig(tagger="clip"), store, tagger=fake)
+    assert fake.calls == 1
+    tag_listings(listing, PhotoConfig(tagger="clip", labels=["bicycle", "sofa"]), store, fake)
+    assert fake.calls == 2
+    monkeypatch.setattr(ph, "TEMPLATES", ["a picture of {}."])
+    tag_listings(listing, PhotoConfig(tagger="clip"), store, tagger=fake)
+    assert fake.calls == 3
+
+
+def test_prompt_ensemble_averages_each_labels_sentences():
+    torch = pytest.importorskip("torch")
+    from mpdeals.photos import text_features
+
+    class Model:  # each sentence becomes a vector that depends on its words
+        def encode_text(self, tokens):
+            return torch.stack([torch.tensor([len(t), t.count("o") + 1.0, 1.0]) for t in tokens])
+
+    t = text_features(Model(), lambda prompts: prompts, ["sofa", "lamp"], ["{}", "a photo of {}"])
+    assert t.shape == (2, 3)
+    assert torch.allclose(t.norm(dim=-1), torch.ones(2))
+    assert not torch.allclose(t[0], t[1])
+
+
+def test_clip_tagger_end_to_end_with_random_weights():
+    pytest.importorskip("open_clip")
+    import io
+
+    from PIL import Image
+
+    from mpdeals.photos import ClipTagger
+
+    class Untrained(ClipTagger):
+        PRETRAINED = ""  # no download: checks the plumbing, not the accuracy
+
+    tagger = Untrained(PhotoConfig(tagger="clip", labels=["bicycle", "sofa", "lamp"]))
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), (200, 30, 30)).save(buf, "JPEG")
+    good = buf.getvalue()
+    out = tagger.rank_batch([good, b"not a photo", good])
+    assert out[1] is None
+    assert [lbl for lbl, _ in out[0]] == [lbl for lbl, _ in out[2]]
+    assert sorted(lbl for lbl, _ in out[0]) == ["bicycle", "lamp", "sofa"]
+    assert abs(sum(p for _, p in out[0]) - 1) < 0.01

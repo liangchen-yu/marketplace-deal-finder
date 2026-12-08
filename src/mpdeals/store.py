@@ -112,5 +112,10 @@ class Store:
         )
         self.db.commit()
 
+    def seen_titles(self) -> list[tuple[str, str]]:
+        """(id, title) of every listing any scan has seen, newest first."""
+        rows = self.db.execute("SELECT id, title FROM seen ORDER BY first_seen DESC")
+        return [(r[0], r[1] or "") for r in rows]
+
     def all_labels(self) -> list[tuple[str, str, str]]:
         return list(self.db.execute("SELECT id, label, guess FROM labels ORDER BY id"))

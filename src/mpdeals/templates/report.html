@@ -7,7 +7,8 @@
 <style>
 :root {
   --bg: #f5f5f2; --card: #fff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
-  --accent: #1f6f43; --accent-text: #fff; --new: #c27c0e; --shadow: 0 1px 3px rgba(0,0,0,.08);
+  --accent: #1f6f43; --accent-text: #fff; --new: #c27c0e; --star: #e0a030;
+  --shadow: 0 1px 3px rgba(0,0,0,.08);
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #161615; --card: #222220; --text: #ececea; --muted: #9a9a94; --line: #34342f;
@@ -28,11 +29,20 @@ input[type=range] { accent-color: var(--accent); width: 120px; }
 .count { margin-left: auto; color: var(--muted); font-size: 14px; }
 main { padding: 16px 24px 40px; display: grid; gap: 16px;
        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-.card { background: var(--card); border-radius: 12px; overflow: hidden; text-decoration: none;
-        color: inherit; box-shadow: var(--shadow); border: 1px solid var(--line);
+.card { position: relative; background: var(--card); border-radius: 12px; overflow: hidden;
+        box-shadow: var(--shadow); border: 1px solid var(--line);
         display: flex; flex-direction: column; transition: transform .1s; }
 .card:hover { transform: translateY(-2px); }
-.card:focus-visible { outline: 3px solid var(--accent); }
+.card > a { color: inherit; text-decoration: none; display: flex; flex-direction: column; flex: 1; }
+.card > a:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.card.starred { border-color: var(--star); box-shadow: 0 0 0 1px var(--star); }
+.card.hidden { opacity: .45; }
+.acts { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+.acts button { width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer;
+               background: rgba(0,0,0,.55); color: #fff; font-size: 16px; line-height: 1; }
+.acts button:hover { background: rgba(0,0,0,.8); }
+.acts button:focus-visible { outline: 3px solid var(--accent); }
+.acts button[data-act=star][aria-pressed=true] { background: var(--star); color: #1d1d1b; }
 .img { aspect-ratio: 4 / 3; background: var(--line); position: relative; overflow: hidden; }
 .img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .img .none { position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
@@ -71,21 +81,43 @@ footer { padding: 0 24px 24px; color: var(--muted); font-size: 12px; }
     <option value="price">Lowest price</option>
     <option value="cut">Biggest cut</option>
     <option value="vsnew">Most under new price</option>
+    <option value="newest">Newest first</option>
   </select></label>
   <label>Min score <input id="min" type="range" min="0" max="120" step="5"> <span id="minv"></span></label>
   <label><input id="free" type="checkbox"> Free only</label>
   <label><input id="new" type="checkbox"> New only</label>
+  <label><input id="starred" type="checkbox"> Starred only</label>
+  <label><input id="showhidden" type="checkbox"> Show hidden</label>
   <input id="q" type="search" placeholder="Filter titles…" aria-label="Filter titles">
   <span class="count" id="count"></span>
 </div>
 <main id="grid"></main>
-<footer>Scores are hints, not verdicts. Always check the listing and meet sellers safely.</footer>
+<footer>☆ star a listing to keep an eye on it, ✕ hide one you're not interested in. Both are
+remembered in this browser, so they carry over to your next reports.<br>
+Scores are hints, not verdicts. Always check the listing and meet sellers safely.</footer>
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const D = JSON.parse(document.getElementById("data").textContent);
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money = (cur, v) => cur + Math.round(v).toLocaleString("en-IE");
+const ago = (t) => {
+  if (!t) return "";
+  const h = (Date.now() / 1000 - t) / 3600;
+  if (h < 1) return "first seen just now";
+  if (h < 24) return `first seen ${Math.floor(h)} h ago`;
+  const d = Math.floor(h / 24);
+  return `first seen ${d} day${d === 1 ? "" : "s"} ago`;
+};
+// Stars and hides live in this browser's storage, keyed by listing id, so they
+// carry over from one report to the next.
+const MARKS = "mpdeals.marks.v1";
+let marks = {};
+try { marks = JSON.parse(localStorage.getItem(MARKS) || "{}") || {}; } catch (e) { marks = {}; }
+function toggleMark(id, what) {
+  if (marks[id] === what) delete marks[id]; else marks[id] = what;
+  try { localStorage.setItem(MARKS, JSON.stringify(marks)); } catch (e) { /* private mode */ }
+}
 for (const name of [...new Set(D.items.map((i) => i.search))].sort()) {
   $("search").insertAdjacentHTML("beforeend", `<option>${esc(name)}</option>`);
 }
@@ -104,31 +136,57 @@ function render() {
     && (!photo || (i.photo_tags || []).includes(photo))
     && (!$("free").checked || i.price === 0)
     && (!$("new").checked || i.is_new)
+    && (!$("starred").checked || marks[i.id] === "star")
     && (!q || i.title.toLowerCase().includes(q)));
+  const nHidden = items.filter((i) => marks[i.id] === "hide").length;
+  const showHidden = $("showhidden").checked;
+  if (!showHidden) items = items.filter((i) => marks[i.id] !== "hide");
   const cut = (i) => i.original_price ? 1 - i.price / i.original_price : 0;
   const vsnew = (i) => i.reference_price && i.price ? 1 - i.price / i.reference_price : -1;
   const key = { score: (a, b) => b.score - a.score,
                 price: (a, b) => (a.price ?? 1e12) - (b.price ?? 1e12),
                 cut: (a, b) => cut(b) - cut(a),
-                vsnew: (a, b) => vsnew(b) - vsnew(a) }[$("sort").value];
+                vsnew: (a, b) => vsnew(b) - vsnew(a),
+                newest: (a, b) => (b.first_seen ?? 0) - (a.first_seen ?? 0) || b.score - a.score,
+              }[$("sort").value];
   items.sort(key);
-  $("count").textContent = `${items.length} shown`;
+  $("count").textContent = `${items.length} shown`
+    + (nHidden && !showHidden ? ` · ${nHidden} hidden` : "");
   $("grid").innerHTML = items.length ? items.map((i) => {
     const price = i.price === null ? "?" : i.price === 0 ? "FREE"
       : money(i.currency, i.price) + (i.original_price ? `<s>${money(i.currency, i.original_price)}</s>` : "");
-    return `<a class="card" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">
+    const m = marks[i.id] || "", star = m === "star", hide = m === "hide";
+    const meta = [esc(i.location), esc(i.search), ago(i.first_seen)].filter(Boolean).join(" · ");
+    return `<div class="card${star ? " starred" : ""}${hide ? " hidden" : ""}" data-id="${esc(i.id)}">
+      <a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">
       <div class="img">${i.image ? `<img src="${esc(i.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}<div class="none">${i.image ? "Photo link expired<br>open the listing to see it" : "No photo"}</div></div>
       <div class="body">
         <div class="top"><span class="price">${price}</span><span class="score" title="score">${Math.round(i.score)}</span></div>
         <div class="title">${esc(i.title)}${i.is_new ? '<span class="badge">NEW</span>' : ""}</div>
         ${(i.photo_tags || []).length ? `<div class="tags">${i.photo_tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
         ${i.reference_price ? `<div class="ref">New: ${money(i.currency, i.reference_price)} <span>${esc(i.reference_source)}</span></div>` : ""}
-        <div class="meta">${esc(i.location)}${i.location ? " · " : ""}${esc(i.search)}</div>
+        <div class="meta">${meta}</div>
         <ul>${i.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
-      </div></a>`;
+      </div></a>
+      <div class="acts">
+        <button type="button" data-act="star" aria-pressed="${star}" aria-label="Star"
+          title="${star ? "Unstar" : "Star: keep an eye on it"}">${star ? "★" : "☆"}</button>
+        <button type="button" data-act="hide" aria-pressed="${hide}" aria-label="Hide"
+          title="${hide ? "Unhide" : "Hide: not interested"}">${hide ? "↺" : "✕"}</button>
+      </div></div>`;
   }).join("") : `<div class="empty">Nothing matches these filters.</div>`;
 }
-for (const id of ["search", "photo", "sort", "min", "free", "new", "q"]) $(id).addEventListener("input", render);
+for (const id of ["search", "photo", "sort", "min", "free", "new", "starred", "showhidden", "q"]) {
+  $(id).addEventListener("input", render);
+}
+$("grid").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-act]");
+  if (!b) return;
+  const id = b.closest(".card").dataset.id, act = b.dataset.act;
+  toggleMark(id, act);
+  render();
+  document.querySelector(`.card[data-id="${CSS.escape(id)}"] button[data-act="${act}"]`)?.focus();
+});
 // Facebook photo links expire; show a note instead of a broken image.
 document.addEventListener("error", (e) => {
   if (e.target.tagName === "IMG") e.target.parentElement.classList.add("broken");
