@@ -8,15 +8,15 @@ def test_demo_writes_reports(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "finds out of 44 listings" in out
     assert "under the new price" in out  # the made-up Trek reference
-    html = next(tmp_path.glob("*.html")).read_text()
+    html = next(tmp_path.glob("*.html")).read_text(encoding="utf-8")
     assert '"items"' in html and "</script>" in html
-    assert next(tmp_path.glob("*.csv")).read_text().startswith("score,")
+    assert next(tmp_path.glob("*.csv")).read_text(encoding="utf-8-sig").startswith("score,")
 
 
 def test_init_creates_config_once(tmp_path, capsys):
     cfg = tmp_path / "config.toml"
     main(["init", "-c", str(cfg)])
-    assert "[[search]]" in cfg.read_text()
+    assert "[[search]]" in cfg.read_text(encoding="utf-8")
     try:
         main(["init", "-c", str(cfg)])
     except SystemExit as e:
@@ -41,10 +41,11 @@ def test_html_escapes_script_breakout(tmp_path):
                     ]
                 }
             }
-        )
+        ),
+        encoding="utf-8",
     )
     main(["rescore", str(snap), "--no-open", "-o", str(tmp_path)])
-    html = next(Path(tmp_path).glob("*.html")).read_text()
+    html = next(Path(tmp_path).glob("*.html")).read_text(encoding="utf-8")
     assert "</script><script>alert" not in html
 
 
@@ -68,14 +69,15 @@ def test_saved_photo_is_embedded_and_demo_has_pictures(tmp_path):
                     ]
                 }
             }
-        )
+        ),
+        encoding="utf-8",
     )
     out = tmp_path / "out"
     main(["rescore", str(snap), "--no-open", "-o", str(out)])
-    html = next(out.glob("*.html")).read_text()
+    html = next(out.glob("*.html")).read_text(encoding="utf-8")
     assert "data:image/jpeg;base64," in html and "expired.jpg" not in html
 
     demo = tmp_path / "demo"
     main(["demo", "--no-open", "-o", str(demo)])
     assert html.count("data:image") == 1
-    assert next(demo.glob("*.html")).read_text().count("data:image/svg+xml") >= 10
+    assert next(demo.glob("*.html")).read_text(encoding="utf-8").count("data:image/svg+xml") >= 10

@@ -34,7 +34,7 @@ def test_pasted_url_wins():
 )
 def test_bad_configs_explain_themselves(tmp_path, body, msg):
     p = tmp_path / "c.toml"
-    p.write_text(body)
+    p.write_text(body, encoding="utf-8")
     with pytest.raises(SystemExit, match=msg):
         config.load(p)
 
@@ -71,17 +71,23 @@ def test_price_bands_and_categories_expand_into_slices():
 def test_example_defaults_to_logged_out_and_mode_is_checked(tmp_path):
     assert config.load(EXAMPLE).browser.mode == "logged_out"
     p = tmp_path / "c.toml"
-    p.write_text('[browser]\nmode = "sneaky"\n[[search]]\nname = "a"\n')
+    p.write_text('[browser]\nmode = "sneaky"\n[[search]]\nname = "a"\n', encoding="utf-8")
     with pytest.raises(SystemExit, match="mode must be"):
         config.load(p)
 
 
 def test_photo_shows_must_be_a_known_label(tmp_path):
     p = tmp_path / "c.toml"
-    p.write_text('[photos]\ntagger = "clip"\n[[search]]\nname = "a"\nphoto_shows = ["unicorn"]\n')
+    p.write_text(
+        '[photos]\ntagger = "clip"\n[[search]]\nname = "a"\nphoto_shows = ["unicorn"]\n',
+        encoding="utf-8",
+    )
     with pytest.raises(SystemExit, match="unicorn"):
         config.load(p)
-    p.write_text('[photos]\ntagger = "clip"\n[[search]]\nname = "a"\nphoto_shows = ["bicycle"]\n')
+    p.write_text(
+        '[photos]\ntagger = "clip"\n[[search]]\nname = "a"\nphoto_shows = ["bicycle"]\n',
+        encoding="utf-8",
+    )
     assert config.load(p).searches[0].photo_shows == ["bicycle"]
 
 
@@ -89,7 +95,7 @@ def test_notepad_bom_and_windows_path_hint(tmp_path):
     p = tmp_path / "c.toml"
     p.write_bytes(b'\xef\xbb\xbf[[search]]\nname = "a"\n')
     assert config.load(p).searches[0].name == "a"
-    p.write_text('[[search]]\nname = "a"\nurl = "C:\\Users\\me"\n')
+    p.write_text('[[search]]\nname = "a"\nurl = "C:\\Users\\me"\n', encoding="utf-8")
     with pytest.raises(SystemExit, match="forward slashes"):
         config.load(p)
 
@@ -100,7 +106,9 @@ def test_doctor_reports_without_crashing(tmp_path, capsys):
     assert doctor.run(str(tmp_path / "missing.toml"), check_browser_start=False) == 1
     assert "mpdeals init" in capsys.readouterr().out
     p = tmp_path / "c.toml"
-    p.write_text(f'data_dir = "{tmp_path.as_posix()}/data"\n[[search]]\nname = "a"\n')
+    p.write_text(
+        f'data_dir = "{tmp_path.as_posix()}/data"\n[[search]]\nname = "a"\n', encoding="utf-8"
+    )
     assert doctor.run(str(p), check_browser_start=False) == 0
     out = capsys.readouterr().out
     assert "loads: 1 search" in out and "[FAIL]" not in out

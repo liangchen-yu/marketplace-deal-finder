@@ -37,6 +37,9 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# With PYTHONWARNDEFAULTENCODING=1 (set in CI), a file opened without an explicit
+# encoding fails the tests: that's what breaks € signs on Windows.
+filterwarnings = ["error::EncodingWarning"]
 
 [tool.ruff.lint.per-file-ignores]
 # Notebook-style scripts import inside cells on purpose.

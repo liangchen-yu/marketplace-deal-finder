@@ -52,7 +52,7 @@ def terminal(found: list[Scored], total: int) -> str:
 
 
 def write_csv(found: list[Scored], path: Path) -> None:
-    with path.open("w", newline="", encoding="utf-8") as f:
+    with path.open("w", newline="", encoding="utf-8-sig") as f:  # -sig: Excel reads € right
         w = csv.writer(f)
         w.writerow(
             [

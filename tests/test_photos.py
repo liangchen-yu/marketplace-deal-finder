@@ -81,5 +81,9 @@ def test_label_export_builds_imagefolder_dataset(tmp_path):
     counts = export(store, images, tmp_path / "ds", val_share=0.25)
     assert sum(counts.values()) == 39  # the skipped photo is left out
     assert counts[("val", "bicycle")] + counts[("val", "sofa")] > 0
-    assert (tmp_path / "ds" / "labels.csv").read_text().startswith("id,label,tagger_guess,split")
+    assert (
+        (tmp_path / "ds" / "labels.csv")
+        .read_text(encoding="utf-8")
+        .startswith("id,label,tagger_guess,split")
+    )
     assert _split("123", 0.2) == _split("123", 0.2)  # stable between runs

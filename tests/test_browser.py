@@ -208,7 +208,7 @@ def test_empty_page_saves_debug_snapshot(page, site, tmp_path):
     assert res.status == "empty" and "layout" in res.note
     png = Path(res.debug_file)
     assert png.exists() and png.with_suffix(".html").exists()
-    assert json.loads(png.with_suffix(".json").read_text())["item_links"] == 0
+    assert json.loads(png.with_suffix(".json").read_text(encoding="utf-8"))["item_links"] == 0
 
 
 def test_collect_merges_slices_and_logs(page, site, tmp_path):
