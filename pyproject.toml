@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mpdeals"
-version = "0.1.0"
+version = "0.2.0"
 description = "Scan your own Facebook Marketplace searches and surface free, discounted and unusually cheap listings worth a manual look."
 readme = "README.md"
 license = "MIT"
@@ -13,10 +13,35 @@ dependencies = []
 
 [project.optional-dependencies]
 browser = ["playwright>=1.45"]
-dev = ["pytest"]
+# Local photo tagger (CLIP). Large: PyTorch is ~1 GB installed.
+photos = ["open_clip_torch>=2.24", "torch>=2.2", "pillow>=10"]
+# Claude vision API photo tagger.
+claude = ["anthropic>=1.0", "pillow>=10"]
+# Everything for the learn/ scripts.
+learn = ["open_clip_torch>=2.24", "torch>=2.2", "torchvision>=0.17", "pillow>=10",
+         "scikit-learn>=1.4", "numpy>=1.26"]
+dev = ["pytest", "ruff"]
 
 [project.scripts]
 mpdeals = "mpdeals.cli:main"
 
 [tool.setuptools.package-data]
-mpdeals = ["sample_snapshot.json"]
+mpdeals = ["sample_snapshot.json", "config.example.toml", "templates/*.html"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# With PYTHONWARNDEFAULTENCODING=1 (set in CI), a file opened without an explicit
+# encoding fails the tests: that's what breaks € signs on Windows. Only our own code
+# and tests: other libraries' warnings aren't ours to fix.
+filterwarnings = ["error::EncodingWarning:mpdeals", "error::EncodingWarning:test_"]
+
+[tool.ruff.lint.per-file-ignores]
+# Notebook-style scripts import inside cells on purpose.
+"learn/*.py" = ["E402"]

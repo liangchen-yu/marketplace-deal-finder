@@ -1,0 +1,101 @@
+# Your mpdeals settings. `mpdeals init` creates this file; edit it freely.
+
+# Minimum score for a listing to appear in the report (default 35).
+# report_threshold = 35
+
+[browser]
+# "logged_out" (default): no Facebook account. Facebook shows only the first
+#   screen of results to visitors, so each search is split into narrow slices
+#   (price_bands / categories below) and only that first screen is read.
+# "logged_in": your own account (run `mpdeals login` once). Scrolls further and
+#   sees more, but your account carries the risk.
+mode = "logged_out"
+# channel = "chrome"                 # use your installed Chrome (or "msedge") instead
+profile_dir = "~/.mpdeals/profile"   # your login lives here, never in this repo
+headless = false                     # watch it work; set true once you trust it
+max_scrolls = 6                      # logged_in only: scrolls per search
+max_listings_per_search = 150
+delay_seconds = [3, 8]               # random pause between actions
+min_minutes_between_runs = 30
+save_images = true                   # keep photos (Facebook's photo links expire)
+max_pages_per_run = 30               # safety cap: price_bands x categories add up fast
+cookie_banner = "decline"            # EU cookie dialog: click "Decline optional cookies", or "leave"
+
+# One block per saved search. `location` is the word or number that appears in
+# the Marketplace URL after /marketplace/ when you pick your area (e.g. "dublin",
+# "cork", or a long number). If a filter doesn't work, set it up by hand on
+# Marketplace and paste the whole URL into `url` instead.
+#
+# price_bands splits a search into slices, newest first: [0, 50, 150, 300]
+# means 0-50, 50-150, 150-300 and 300 up to max_price. More, narrower bands =
+# better coverage logged out, but more page loads (each with a pause).
+
+[[search]]
+name = "Bikes Dublin"
+location = "dublin"
+query = "bike"
+max_price = 600
+deal_price = 100          # anything at or under this gets a boost
+radius_km = 20
+days_since_listed = 7
+price_bands = [0, 50, 150, 300]
+
+[[search]]
+name = "Free stuff Dublin"
+location = "dublin"
+category = "free"
+
+# Without a query, `categories` runs one slice per category (and per band).
+# Category names are the word in the Marketplace URL, e.g. /marketplace/dublin/furniture
+# A broad search filtered by what the PHOTO shows (needs a [photos] tagger):
+# [[search]]
+# name = "Free bikes, however they're listed"
+# location = "dublin"
+# category = "free"
+# photo_shows = ["bicycle"]
+
+[[search]]
+name = "Cheap furniture and electronics"
+location = "dublin"
+categories = ["furniture", "electronics"]
+max_price = 200
+price_bands = [0, 30, 80]
+
+# ---------------------------------------------------------------------------
+# Compare with what things cost new / elsewhere (both optional).
+
+# 1. Your own reference prices. Every word in `match` must be in the title;
+#    the rule with the most words wins.
+[[reference]]
+match = "trek road bike"
+new_price = 900
+source = "Trek RRP"
+
+[[reference]]
+match = "iphone 13"
+new_price = 600
+source = "refurb price"
+
+# 2. eBay new prices, looked up automatically. Get free keys at
+#    https://developer.ebay.com (create an app, use the Production keys).
+#    You can also set EBAY_CLIENT_ID and EBAY_CLIENT_SECRET instead.
+[ebay]
+enabled = false
+# client_id = ""
+# client_secret = ""
+marketplace = "EBAY_IE"   # EBAY_GB, EBAY_DE, EBAY_US ...
+max_lookups = 40          # per scan; results are cached for a week
+
+# ---------------------------------------------------------------------------
+# Recognise what's in each photo (optional). Useful when sellers don't say
+# what it is or pick a category. Then add photo_shows = ["bicycle"] to a
+# [[search]] to keep only listings whose photo shows a bicycle.
+[photos]
+tagger = "none"          # "clip"   free, runs on your computer: python -m pip install -e ".[photos]"
+                         # "probe"  your own model trained with learn/ (see learn/README.md)
+                         # "claude" Claude vision API, more accurate, paid: python -m pip install -e ".[claude]"
+                         # Then: `mpdeals tag` tags earlier photos, `mpdeals evaluate` measures it.
+# probe_path = "my_probe.npz"
+# claude_model = "claude-opus-5-5"   # "claude-haiku-5-5" is far cheaper
+# min_confidence = 0.25
+# labels = ["bicycle", "sofa", "table", ...]   # categories to choose from (a long default list is built in)

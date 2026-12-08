@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Settings · mpdeals</title>
+<link rel="icon" href="data:,">
+<style>
+:root { --bg: #f5f5f2; --card: #fff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
+        --accent: #1f6f43; --accent-text: #fff; --warn: #b3261e; --warn-bg: #fbeae9;
+        --ok-bg: #e6f2ea; --shadow: 0 1px 3px rgba(0,0,0,.08); }
+html { color-scheme: light; background: var(--bg); }
+* { box-sizing: border-box; }
+body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0;
+       background: var(--bg); color: var(--text); padding-bottom: 90px; }
+header { padding: 22px 24px 6px; max-width: 1000px; margin: 0 auto; }
+h1 { font-size: 22px; margin: 0 0 2px; }
+h2 { font-size: 18px; margin: 0; }
+h3 { font-size: 16px; margin: 0; }
+a { color: var(--accent); }
+code { font: 13px ui-monospace, Consolas, monospace; background: var(--line); padding: 1px 5px;
+       border-radius: 4px; overflow-wrap: anywhere; }
+.muted, small { color: var(--muted); }
+main { max-width: 1000px; margin: 0 auto; padding: 6px 24px 24px; display: grid; gap: 18px; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+          padding: 18px 20px; box-shadow: var(--shadow); }
+.sec-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 4px; }
+.help { color: var(--muted); margin: 4px 0 14px; font-size: 14px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px 16px;
+        margin: 0 0 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.field > span { font-weight: 600; }
+.field small { font-size: 12.5px; line-height: 1.35; }
+.wide { grid-column: 1 / -1; }
+input[type=text], input[type=number], input[type=password], select {
+  font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); width: 100%; }
+input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: 1px; }
+input.bad { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }
+.pair { display: flex; gap: 8px; align-items: center; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.check input { margin-top: 3px; accent-color: var(--accent); width: 16px; height: 16px; }
+.check span b { display: block; }
+.radios { display: grid; gap: 8px; margin-bottom: 12px; }
+.search { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;
+          background: var(--bg); }
+.search input[type=text], .search input[type=number], .search select { background: var(--card); }
+.s-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.s-head h3 { flex: 1; overflow-wrap: anywhere; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips label { font-size: 13px; border: 1px solid var(--line); border-radius: 14px; padding: 2px 10px;
+               cursor: pointer; background: var(--card); }
+.chips input { position: absolute; opacity: 0; pointer-events: none; }
+.chips label:has(input:checked) { background: var(--accent); color: var(--accent-text);
+                                  border-color: var(--accent); }
+.chips label:has(input:focus-visible) { outline: 3px solid var(--accent); }
+.pages { font-size: 14px; margin-top: 4px; }
+.pages ol { margin: 6px 0 0; padding-left: 22px; }
+.pages a { color: var(--accent); overflow-wrap: anywhere; }
+.error { color: var(--warn); }
+details > summary { cursor: pointer; color: var(--muted); font-size: 14px; margin: 4px 0 8px; }
+button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card);
+         color: var(--text); padding: 7px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent);
+                 font-weight: 600; padding: 8px 18px; }
+button.link { border: 0; background: none; color: var(--muted); padding: 4px 6px; font-size: 14px; }
+button.link:hover { color: var(--warn); }
+button:disabled { opacity: .55; cursor: default; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 10px; font-size: 14px; }
+th { text-align: left; font-weight: 600; padding: 0 8px 4px 0; }
+td { padding: 3px 8px 3px 0; }
+td:last-child { width: 1%; white-space: nowrap; }
+.banner { max-width: 952px; margin: 6px auto 0; padding: 10px 14px; border-radius: 10px; }
+.banner.warn { background: var(--warn-bg); color: var(--text); border: 1px solid var(--warn); }
+.savebar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; background: var(--card);
+           border-top: 1px solid var(--line); padding: 12px 24px; }
+.savebar .in { max-width: 952px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 8px 10px;
+               align-items: center; }
+#status { flex: 1; min-width: 200px; font-size: 14px; }
+#status.warn { color: var(--warn); } #status.ok { color: var(--accent); }
+.back { display: inline-block; margin-bottom: 10px; color: var(--accent); text-decoration: none; font-size: 15px; }
+details.advanced > summary { list-style: none; background: var(--card); border: 1px solid var(--line);
+  border-radius: 14px; padding: 14px 20px; font-size: 16px; color: var(--text); font-weight: 600; margin: 0; }
+details.advanced > summary::-webkit-details-marker { display: none; }
+details.advanced > summary::before { content: "▸ "; color: var(--muted); }
+details.advanced[open] > summary::before { content: "▾ "; }
+details.advanced > summary small { font-weight: 400; display: block; margin-left: 18px; }
+details.advanced[open] > section { margin-top: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="/">← Back to search</a>
+  <h1>Settings</h1>
+  <p class="muted">Saved to <code id="path">config.toml</code>. Your previous version is kept as
+    config.toml.bak each time you save.</p>
+</header>
+<div id="problem" class="banner warn" role="alert" hidden></div>
+<main id="form"><section><p class="muted">Loading your settings…</p></section></main>
+<div class="savebar">
+  <div class="in">
+    <span id="status" role="status" aria-live="polite"></span>
+    <button type="button" id="save" class="primary">Save</button>
+  </div>
+</div>
+<datalist id="cats">
+  <option value="free"><option value="furniture"><option value="electronics"><option value="vehicles">
+</datalist>
+<script>
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let C = null, META = null, dirty = false, uid = 0, previews = [], previewTimer = null;
+
+// ---------------------------------------------------------------- server calls
+async function api(path, body) {
+  const opts = { headers: { "X-Mpdeals-Token": TOKEN } };
+  if (body !== undefined) {
+    opts.method = "POST";
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  try {
+    const res = await fetch(path, opts);
+    try { return await res.json(); } catch (e) { return { error: `mpdeals answered ${res.status}.` }; }
+  } catch (e) {
+    return { error: "Can't reach mpdeals. Is the window where you ran it still open? Run mpdeals again if not." };
+  }
+}
+function status(text, kind = "") { $("status").textContent = text; $("status").className = kind; }
+function markDirty() { dirty = true; status("Unsaved changes", ""); }
+
+// ------------------------------------------------------------ reading values
+function get(path) { return path.split(".").reduce((o, k) => (o == null ? o : o[k]), C); }
+function set(path, v) {
+  const keys = path.split("."), last = keys.pop();
+  keys.reduce((o, k) => o[k], C)[last] = v;
+}
+function parse(el) {
+  const kind = el.dataset.kind, raw = el.value.trim();
+  if (kind === "bool") return [el.checked, false];
+  if (kind === "notbool") return [!el.checked, false];
+  if (kind === "str") return [el.value, false];
+  if (kind === "num" || kind === "int" || kind === "num?" || kind === "int?") {
+    if (raw === "") return [null, !kind.endsWith("?")];
+    const n = Number(raw);
+    return [n, !Number.isFinite(n) || (kind.startsWith("int") && !Number.isInteger(n)) || n < 0];
+  }
+  const parts = raw.split(",").map((x) => x.trim()).filter(Boolean);
+  if (kind === "strs") return [parts, false];
+  if (kind === "nums") {
+    const nums = parts.map(Number);
+    return [nums, nums.some((n) => !Number.isFinite(n) || n < 0)];
+  }
+  return [el.value, false];
+}
+
+// ------------------------------------------------------------ building fields
+function control(path, kind, o) {
+  const v = get(path), id = "f" + (++uid);
+  const common = `id="${id}" data-path="${esc(path)}" data-kind="${kind}"${o.rerender ? " data-rerender" : ""}`
+    + (o.aria ? ` aria-label="${esc(o.aria)}"` : "");
+  let html;
+  if (o.options) {
+    const cur = String(v ?? ""), opts = o.options.map(([val, text]) => [String(val), text]);
+    if (!opts.some(([val]) => val === cur)) opts.push([cur, cur]);
+    html = `<select ${common}>${opts.map(([val, text]) =>
+      `<option value="${esc(val)}"${val === cur ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>`;
+  } else {
+    const text = Array.isArray(v) ? v.join(", ") : (v ?? "");
+    const number = /^(num|int)\??$/.test(kind);  // not "nums": that's a list typed as text
+    const type = o.password ? "password" : number ? "number" : "text";
+    html = `<input type="${type}" ${common} value="${esc(text)}"`
+      + (number ? ` min="0" step="${kind.startsWith("int") ? 1 : "any"}" inputmode="decimal"` : "")
+      + (o.placeholder ? ` placeholder="${esc(o.placeholder)}"` : "")
+      + (o.list ? ` list="${o.list}"` : "") + (o.password ? ` autocomplete="off"` : "") + ">";
+  }
+  return [id, html];
+}
+function field(path, kind, label, o = {}) {
+  const [id, html] = control(path, kind, o);
+  return `<div class="field${o.wide ? " wide" : ""}"><span><label for="${id}">${esc(label)}</label></span>${html}`
+    + `${o.help ? `<small>${o.help}</small>` : ""}</div>`;
+}
+function check(path, label, help = "", o = {}) {
+  const id = "f" + (++uid), on = o.invert ? !get(path) : get(path);
+  return `<label class="check${o.wide ? " wide" : ""}" for="${id}"><input type="checkbox" id="${id}" data-path="${esc(path)}"`
+    + ` data-kind="${o.invert ? "notbool" : "bool"}"${o.rerender ? " data-rerender" : ""}${on ? " checked" : ""}>`
+    + `<span><b>${esc(label)}</b>${help ? `<small>${help}</small>` : ""}</span></label>`;
+}
+function radio(path, value, label, help) {
+  const id = "f" + (++uid);
+  return `<label class="check" for="${id}"><input type="radio" id="${id}" name="${esc(path)}" value="${esc(value)}"`
+    + ` data-path="${esc(path)}" data-kind="radio" data-rerender${get(path) === value ? " checked" : ""}>`
+    + `<span><b>${esc(label)}</b><small>${help}</small></span></label>`;
+}
+
+// ----------------------------------------------------------------- sections
+function searchCard(s, i) {
+  const p = `searches.${i}`, labels = C.photos.labels || [];
+  const chips = labels.map((lbl) => {
+    const on = (s.photo_shows || []).includes(lbl);
+    return `<label><input type="checkbox" data-chip="${p}.photo_shows" value="${esc(lbl)}"${on ? " checked" : ""}>${esc(lbl)}</label>`;
+  }).join("");
+  const shows = s.photo_shows || [], tagger = C.photos.tagger !== "none";
+  const photo = !tagger && !shows.length
+    ? `<p class="muted" style="font-size:14px;margin:0 0 4px">To keep only listings whose photo shows something (say, a bicycle), turn on a photo tagger under Photos below.</p>`
+    : `<details data-key="photo-${i}"><summary>Photo filter: ${shows.length ? `only listings whose photo shows ${esc(shows.join(", "))}` : "off, keeps every listing"}</summary>
+      <div class="chips">${chips || "<small>No photo categories set.</small>"}</div>
+      <small>${tagger ? "Pick one or more. Leave all off to keep every listing." : "Needs a photo tagger: turn one on under Photos below."}</small></details>`;
+  return `<div class="search" data-i="${i}">
+    <div class="s-head"><h3 class="s-title">${esc(s.name || "New search")}</h3>
+      <button type="button" class="link" data-act="dup-search" data-i="${i}">Duplicate</button>
+      <button type="button" class="link" data-act="remove-search" data-i="${i}">Remove</button></div>
+    <div class="grid">
+      ${field(`${p}.name`, "str", "Name", { placeholder: "e.g. Bikes Dublin" })}
+      ${field(`${p}.location`, "str", "Area", { placeholder: "e.g. dublin",
+        help: "The word after /marketplace/ in the address bar when you pick your area on Marketplace (or a long number)." })}
+      ${field(`${p}.query`, "str", "Search words", { placeholder: "e.g. bike",
+        help: "Leave empty to see everything in the category." })}
+      ${field(`${p}.category`, "str", "Category", { list: "cats", placeholder: "e.g. free",
+        help: "As in the Marketplace address, e.g. free or furniture. Used when there are no search words." })}
+    </div>
+    <div class="grid">
+      ${field(`${p}.min_price`, "num?", "Lowest price (€)", { placeholder: "any" })}
+      ${field(`${p}.max_price`, "num?", "Highest price (€)", { placeholder: "any" })}
+      ${field(`${p}.deal_price`, "num?", "Flag anything at or under (€)", { placeholder: "optional",
+        help: "Listings at or under this price get extra points." })}
+      ${field(`${p}.radius_km`, "int?", "Within (km)", { placeholder: "Marketplace default" })}
+      ${field(`${p}.days_since_listed`, "int?", "Listed in the last", { options: [["", "Any time"], [1, "Day"], [7, "7 days"], [30, "30 days"]] })}
+    </div>
+    <div class="grid">
+      ${field(`${p}.price_bands`, "nums", "Price bands (€)", { placeholder: "e.g. 0, 50, 150, 300",
+        help: "Reads each price range as its own page (€0–50, €50–150, …), newest first. Without an account only the first screen of a page is visible, so this finds more." })}
+      ${field(`${p}.categories`, "strs", "Several categories", { placeholder: "e.g. furniture, electronics",
+        help: "Runs the search once per category." })}
+    </div>
+    ${photo}
+    <details data-key="adv-${i}"><summary>More options</summary><div class="grid">
+      ${field(`${p}.url`, "str", "Marketplace address", { wide: true, placeholder: "https://www.facebook.com/marketplace/…",
+        help: "Set a search up by hand on Marketplace and paste its whole address here to use it exactly. The fields above are then ignored." })}
+      ${field(`${p}.sort_by`, "str", "Order", { options: [["creation_time_descend", "Newest first"]] })}
+    </div></details>
+    <div class="pages" data-pages="${i}"><small>Working out which pages it loads…</small></div>
+  </div>`;
+}
+function pagesHtml(i) {
+  const r = previews[i];
+  if (!r) return "<small>Working out which pages it loads…</small>";
+  if (r.error) return `<span class="error">${esc(r.error)}</span>`;
+  const n = r.pages.length;
+  return `<details data-key="pages-${i}"><summary>Loads ${n} page${n === 1 ? "" : "s"} per scan. Check ${n === 1 ? "it" : "them"} on Marketplace</summary>
+    <ol>${r.pages.map((pg) => `<li><a href="${esc(pg.url)}" target="_blank" rel="noopener noreferrer">${esc(pg.name)}</a></li>`).join("")}</ol>
+    <small>Opens Facebook in a new tab, so you can see whether the area and filters are right.</small></details>`;
+}
+function searchesSection() {
+  return `<section aria-labelledby="h-searches">
+    <div class="sec-head"><h2 id="h-searches">Saved searches</h2><span class="muted" id="pages-total"></span></div>
+    <p class="help">Optional. You don't need these for the search box. They're for scanning on a schedule
+      (<code>mpdeals scan</code>, <code>mpdeals watch</code>), with more filters. Each one is a Marketplace page
+      (or a few) that every scan reads, slowly, one at a time.</p>
+    ${C.searches.map(searchCard).join("")}
+    <button type="button" data-act="add-search">+ Add a saved search</button>
+  </section>`;
+}
+function browserSection() {
+  const b = "browser", loggedIn = C.browser.mode === "logged_in";
+  return `<section aria-labelledby="h-browser"><h2 id="h-browser">More about how it looks</h2>
+    <p class="help">It uses a normal browser and reads what's on screen, with pauses, never several pages at once.</p>
+    <div class="grid">
+      ${field(`${b}.channel`, "str", "Browser", { options: [["", "Built-in Chromium"], ["chrome", "Google Chrome"], ["msedge", "Microsoft Edge"]],
+        help: "Chrome or Edge: the one already installed on this computer." })}
+      ${field(`${b}.cookie_banner`, "str", "Cookie pop-up", { options: [["decline", "Decline optional cookies"], ["leave", "Leave it alone"]] })}
+      ${field(`${b}.max_pages_per_hour`, "int", "Most pages an hour (search box)", { help: "Across all your searches. Goes easy on Facebook." })}
+      ${field(`${b}.min_minutes_between_runs`, "int", "Wait between saved-search scans (minutes)", { help: "Scans closer together than this are refused." })}
+      ${field(`${b}.max_pages_per_run`, "int", "Most pages per saved-search scan", { help: "A safety cap: price bands × categories add up quickly." })}
+      <div class="field"><span>Pause between pages (seconds)</span><div class="pair">
+        ${control(`${b}.delay_seconds.0`, "num", { aria: "Shortest pause in seconds" })[1]}<span>to</span>${control(`${b}.delay_seconds.1`, "num", { aria: "Longest pause in seconds" })[1]}</div>
+        <small>A random pause in this range.</small></div>
+    </div>
+    <div class="grid">
+      ${check(`${b}.save_images`, "Keep listing photos", "Facebook's photo links expire. Kept photos keep old results complete and are needed for photo tagging.")}
+    </div>
+    <details data-key="adv-browser"><summary>More options</summary><div class="grid">
+      ${field(`${b}.max_listings_per_search`, "int", "Most listings per search")}
+      ${field(`${b}.page_timeout_seconds`, "int", "Give up on a page after (seconds)")}
+      ${loggedIn ? field(`${b}.max_scrolls`, "int", "Scrolls per search", { help: "Own account only." }) : ""}
+      ${loggedIn ? field(`${b}.profile_dir`, "str", "Login folder", { help: "Where your login is kept. Never inside this project." }) : ""}
+    </div></details>
+  </section>`;
+}
+function pricesSection() {
+  const rows = C.references.map((r, i) => `<tr>
+      <td>${control(`references.${i}.match`, "str", { placeholder: "e.g. dyson v11", aria: "Title contains" })[1]}</td>
+      <td>${control(`references.${i}.new_price`, "num?", { placeholder: "€", aria: "New price in euro" })[1]}</td>
+      <td>${control(`references.${i}.source`, "str", { placeholder: "e.g. Argos price", aria: "Where that price is from" })[1]}</td>
+      <td><button type="button" class="link" data-act="remove-ref" data-i="${i}" aria-label="Remove this price">Remove</button></td></tr>`).join("");
+  return `<section aria-labelledby="h-prices"><h2 id="h-prices">Compare with new prices</h2>
+    <p class="help">When every word under "Title contains" is in a listing's title, its price is compared with the new price. The rule with the most words wins.</p>
+    ${C.references.length ? `<table><thead><tr><th>Title contains</th><th>New price (€)</th><th>Where that price is from</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ""}
+    <button type="button" data-act="add-ref">+ Add a new price</button>
+    <h3 style="margin-top:18px">eBay</h3>
+    <div class="grid" style="margin-top:8px">
+      ${check("ebay.enabled", "Look up new prices on eBay", "Uses eBay's official API with your own free keys from developer.ebay.com (Production keys).", { wide: true })}
+      ${field("ebay.client_id", "str", "eBay client ID", { placeholder: "or set EBAY_CLIENT_ID" })}
+      ${field("ebay.client_secret", "str", "eBay client secret", { password: true, placeholder: "or set EBAY_CLIENT_SECRET" })}
+      ${field("ebay.marketplace", "str", "eBay site", { options: [["EBAY_IE", "Ireland"], ["EBAY_GB", "UK"], ["EBAY_DE", "Germany"], ["EBAY_FR", "France"], ["EBAY_IT", "Italy"], ["EBAY_ES", "Spain"], ["EBAY_NL", "Netherlands"], ["EBAY_US", "United States"], ["EBAY_CA", "Canada"], ["EBAY_AU", "Australia"]] })}
+      ${field("ebay.max_lookups", "int", "Most eBay lookups per scan", { help: "Results are kept for a week." })}
+    </div>
+  </section>`;
+}
+function photosSection() {
+  const t = C.photos.tagger, on = t !== "none";
+  const install = { clip: 'Install once: <code>python -m pip install -e ".[photos]"</code> (about 1.5 GB).',
+    probe: 'Your own model from <code>learn/</code>. Install like CLIP: <code>python -m pip install -e ".[photos]"</code>.',
+    claude: 'Install once: <code>python -m pip install -e ".[claude]"</code>, then sign in with <code>ant auth login</code> or set ANTHROPIC_API_KEY. Photos are sent to Anthropic and billed per photo.',
+    none: "Tag photos to filter searches by what they show, even when the seller doesn't say." }[t] || "";
+  return `<section aria-labelledby="h-photos"><h2 id="h-photos">Photos</h2>
+    <p class="help">Recognise what each listing photo shows, for sellers who only write "for sale".</p>
+    <div class="grid">
+      ${field("photos.tagger", "str", "Photo tagger", { rerender: true, help: install, options: [["none", "Off"], ["clip", "CLIP (free, local)"], ["probe", "My own model (probe)"], ["claude", "Claude (paid)"]] })}
+      ${on ? field("photos.min_confidence", "num", "Only tag when at least this sure", { help: "0 to 1. Higher: fewer tags, but more of them right. <code>mpdeals evaluate</code> shows the trade-off." }) : ""}
+      ${on ? field("photos.max_tags", "int", "Tags per photo") : ""}
+      ${on ? field("photos.max_photos", "int", "Most new photos per scan") : ""}
+      ${t === "probe" ? field("photos.probe_path", "str", "Trained model file") : ""}
+      ${t === "claude" ? field("photos.claude_model", "str", "Claude model", { options: [["claude-opus-5-5", "Opus 5.5: most accurate"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["claude-haiku-5-5", "Haiku 5.5: far cheaper"]] }) : ""}
+    </div>
+    <details data-key="adv-photos"><summary>Photo categories</summary>
+      ${field("photos.labels", "strs", "Categories to choose from", { wide: true, rerender: true,
+        help: 'Separated by commas. Searches can keep only listings whose photo shows one of these. <button type="button" class="link" data-act="reset-labels">Use the built-in list</button>' })}
+    </details>
+  </section>`;
+}
+function reportSection() {
+  return `<section aria-labelledby="h-report"><h2 id="h-report">Report and storage</h2>
+    <div class="grid" style="margin-top:12px">
+      ${field("report_threshold", "num?", "Lowest score in the report", { placeholder: "35 (default)",
+        help: "Listings scoring at least this are finds. You can still lower it with the slider in the report." })}
+      ${field("data_dir", "str", "Data folder", { help: "History, kept photos, snapshots and debug files." })}
+    </div>
+  </section>`;
+}
+
+function areaSection() {
+  return `<section aria-labelledby="h-area"><h2 id="h-area">Your area</h2>
+    <div class="grid" style="margin-top:12px">
+      ${field("area", "str", "Marketplace area", { placeholder: "e.g. cork",
+        help: 'The word after /marketplace/ in the address when you pick your location on <a href="https://www.facebook.com/marketplace/" target="_blank" rel="noopener noreferrer">Marketplace</a>, like cork. You can paste the whole address.' })}
+    </div>
+  </section>`;
+}
+function searchingSection() {
+  const b = "browser";
+  return `<section aria-labelledby="h-searching"><h2 id="h-searching">Searching</h2>
+    <div class="grid" style="margin-top:12px">
+      ${field(`${b}.pages_per_find`, "int", "Pages per search", { options: [[1, "1: quickest"], [3, "3"], [5, "5 (recommended)"], [8, "8"], [10, "10: finds the most"]],
+        help: "Each is one Marketplace page: the newest listings, the free ones, then price ranges. More pages find more, but take longer." })}
+    </div>
+    ${check(`${b}.headless`, "Show the browser window while it looks", "Facebook asks visitors to log in in that window: you don't need to. Turn this off to look without a window. If searches then come back empty, turn it on again.", { invert: true })}
+    <div class="radios" role="radiogroup" aria-label="Facebook account" style="margin-top:14px">
+      ${radio(`${b}.mode`, "logged_out", "No Facebook account (recommended)",
+        "Reads the first screen of listings that Facebook shows visitors. It never gets around a login request.")}
+      ${radio(`${b}.mode`, "logged_in", "My own Facebook account",
+        "Sees more by scrolling, but your account carries the risk. Run <code>mpdeals login</code> once in PowerShell first.")}
+    </div>
+  </section>`;
+}
+
+// ------------------------------------------------------------------- render
+function render() {
+  const focused = document.activeElement?.dataset?.path;
+  const open = new Set([...document.querySelectorAll("details[open]")].map((d) => d.dataset.key));
+  $("form").innerHTML = areaSection() + searchingSection()
+    + `<details class="advanced" data-key="advanced"><summary>Advanced<small class="muted">Saved searches for scheduled scans, new prices and eBay, photo recognition, storage</small></summary>`
+    + searchesSection() + browserSection() + pricesSection() + photosSection() + reportSection() + "</details>";
+  for (const d of document.querySelectorAll("details[data-key]")) if (open.has(d.dataset.key)) d.open = true;
+  if (focused) document.querySelector(`[data-path="${CSS.escape(focused)}"]`)?.focus();
+  showPreviews();
+  schedulePreview(0);
+}
+function showPreviews() {
+  for (const box of document.querySelectorAll("[data-pages]")) {
+    const open = box.querySelector("details")?.open;
+    box.innerHTML = pagesHtml(+box.dataset.pages);
+    if (open) box.querySelector("details")?.setAttribute("open", "");
+  }
+  const total = previews.reduce((n, r) => n + (r?.pages?.length || 0), 0), cap = C.browser.max_pages_per_run;
+  const el = $("pages-total");
+  if (!el) return;
+  el.className = total > cap ? "error" : "muted";
+  el.textContent = total > cap
+    ? `${total} pages per scan, over your cap of ${cap}: the last ${total - cap} are skipped. Use fewer price bands, or raise "Most pages per scan".`
+    : `${total} page${total === 1 ? "" : "s"} per scan (cap ${cap})`;
+}
+function schedulePreview(delay = 500) {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    const r = await api("/api/preview", { searches: C.searches });
+    if (r.searches) { previews = r.searches; showPreviews(); }
+  }, delay);
+}
+
+// ------------------------------------------------------------------- events
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (el.dataset.chip) {
+    const path = el.dataset.chip, list = new Set(get(path) || []);
+    if (el.checked) list.add(el.value); else list.delete(el.value);
+    set(path, [...list]);
+    const summary = el.closest("details")?.querySelector("summary");
+    if (summary) summary.textContent = list.size
+      ? `Photo filter: only listings whose photo shows ${[...list].join(", ")}` : "Photo filter: off, keeps every listing";
+    markDirty();
+    return;
+  }
+  if (!el.dataset.path || el.dataset.kind === "radio") return;
+  const [value, bad] = parse(el);
+  el.classList.toggle("bad", bad);
+  el.setAttribute("aria-invalid", bad ? "true" : "false");
+  if (!bad) set(el.dataset.path, value);
+  markDirty();
+  if (el.dataset.path.endsWith(".name")) {
+    el.closest(".search").querySelector(".s-title").textContent = el.value || "New search";
+  }
+  if (el.dataset.path.startsWith("searches") || el.dataset.path === "browser.max_pages_per_run") schedulePreview();
+});
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.dataset.kind === "radio" && el.checked) { set(el.dataset.path, el.value); markDirty(); }
+  if (el.dataset.path === "photos.labels") {  // a search can't keep a category that's gone
+    for (const s of C.searches) s.photo_shows = (s.photo_shows || []).filter((x) => C.photos.labels.includes(x));
+  }
+  if ("rerender" in el.dataset && !el.classList.contains("bad")) render();
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-act]");
+  if (!b) return;
+  const i = +b.dataset.i, act = b.dataset.act;
+  if (act === "add-search") {
+    const last = C.searches[C.searches.length - 1];
+    C.searches.push({ ...META.search_defaults, name: `Search ${C.searches.length + 1}`, location: last ? last.location : (C.area || "dublin") });
+  } else if (act === "dup-search") {
+    C.searches.splice(i + 1, 0, { ...structuredClone(C.searches[i]), name: `${C.searches[i].name} (copy)` });
+  } else if (act === "remove-search") {
+    if (!confirm(`Remove the search "${C.searches[i].name}"?`)) return;
+    C.searches.splice(i, 1);
+  } else if (act === "add-ref") {
+    C.references.push({ match: "", new_price: null, source: "" });
+  } else if (act === "remove-ref") {
+    C.references.splice(i, 1);
+  } else if (act === "reset-labels") {
+    C.photos.labels = [...META.default_labels];
+    for (const s of C.searches) s.photo_shows = (s.photo_shows || []).filter((x) => C.photos.labels.includes(x));
+  } else return;
+  previews = [];
+  markDirty();
+  render();
+  if (act === "add-search") document.querySelector(`.search[data-i="${C.searches.length - 1}"] input`)?.focus();
+});
+
+async function save() {
+  if (document.querySelector("input.bad")) {
+    status("Fix the fields marked in red first (numbers only, 0 or more).", "warn");
+    document.querySelector("input.bad").focus();
+    return false;
+  }
+  $("save").disabled = true;
+  const r = await api("/api/save", { config: C });
+  $("save").disabled = false;
+  if (r.error) { status(r.error, "warn"); return false; }
+  C = r.config; dirty = false;
+  render();
+  status(`Saved at ${r.saved}.`, "ok");
+  return true;
+}
+$("save").addEventListener("click", save);
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+});
+window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+(async () => {
+  const r = await api("/api/config");
+  if (r.error) { status(r.error, "warn"); return; }
+  C = r.config; META = r.meta;
+  $("path").textContent = META.config_path;
+  if (r.problem) {
+    $("problem").hidden = false;
+    $("problem").textContent = `Your settings file has a problem, so this page starts from the default settings. Saving replaces the file (the old one is kept as config.toml.bak). The problem: ${r.problem}`;
+  }
+  render();
+  status("All changes saved.", "ok");
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+name: Idea or improvement
+description: Better scoring, new signals, report changes
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would make the finds better?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: An example listing (title and price is enough)

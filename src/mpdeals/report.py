@@ -1,91 +1,152 @@
-"""Write finds as an HTML page you can click through, plus CSV and terminal output."""
+"""Write results as an interactive HTML page, a CSV, and a terminal summary."""
 
 from __future__ import annotations
 
+import base64
 import csv
-import html
+import json
 from datetime import datetime
+from importlib import resources
 from pathlib import Path
 
 from .score import Scored
 
+MIME = {b"\xff\xd8": "image/jpeg", b"\x89P": "image/png", b"RI": "image/webp", b"GI": "image/gif"}
 
-def _price(s: Scored) -> str:
-    l = s.listing
-    if l.price is None:
+
+def picture(listing) -> str:
+    """Best picture for the report: the saved copy (embedded, so it never expires and
+    the report works offline), else Facebook's link, else nothing."""
+    if listing.image_file:
+        p = Path(listing.image_file)
+        try:
+            data = p.read_bytes()
+        except OSError:
+            data = b""
+        if data:
+            mime = MIME.get(data[:2], "image/jpeg")
+            return f"data:{mime};base64,{base64.b64encode(data).decode()}"
+    return listing.image
+
+
+def _price_text(s: Scored) -> str:
+    listing = s.listing
+    if listing.price is None:
         return "?"
-    if l.price == 0:
+    if listing.price == 0:
         return "FREE"
-    out = f"{l.currency}{l.price:,.0f}"
-    if l.original_price:
-        out += f" <s>{l.currency}{l.original_price:,.0f}</s>"
-    return out
+    return f"{listing.currency}{listing.price:,.0f}"
 
 
-def terminal(finds: list[Scored], total: int) -> str:
-    lines = [f"{len(finds)} finds out of {total} listings\n"]
-    for s in finds:
-        l = s.listing
-        price = "FREE" if l.price == 0 else ("?" if l.price is None else f"{l.currency}{l.price:g}")
-        new = " NEW" if getattr(s, "is_new", False) else ""
-        lines.append(f"{s.score:5.0f}  {price:>8}  {l.title[:50]}{new}")
-        lines.append(f"       {'; '.join(s.reasons)}")
-        lines.append(f"       {l.url}")
+def _when(t: float | None) -> str:
+    return datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M") if t else ""
+
+
+def terminal(found: list[Scored], total: int) -> str:
+    lines = [f"{len(found)} finds out of {total} listings"]
+    for s in found:
+        new = "  [new]" if s.is_new else ""
+        lines += [
+            "",
+            f"{s.score:5.0f}  {_price_text(s):>8}  {s.listing.title[:60]}{new}",
+            f"       {'; '.join(s.reasons)}",
+            f"       {s.listing.url}",
+        ]
     return "\n".join(lines)
 
 
-def write_csv(finds: list[Scored], path: Path) -> None:
-    with path.open("w", newline="") as f:
+def write_csv(found: list[Scored], path: Path) -> None:
+    with path.open("w", newline="", encoding="utf-8-sig") as f:  # -sig: Excel reads € right
         w = csv.writer(f)
-        w.writerow(["score", "price", "original_price", "title", "location",
-                    "search", "reasons", "url"])
-        for s in finds:
-            l = s.listing
-            w.writerow([s.score, l.price, l.original_price, l.title, l.location,
-                        l.search, "; ".join(s.reasons), l.url])
+        w.writerow(
+            [
+                "score",
+                "price",
+                "original_price",
+                "currency",
+                "title",
+                "location",
+                "search",
+                "new",
+                "first_seen",
+                "new_price_elsewhere",
+                "reasons",
+                "url",
+            ]
+        )
+        for s in found:
+            x = s.listing
+            w.writerow(
+                [
+                    s.score,
+                    x.price,
+                    x.original_price,
+                    x.currency,
+                    x.title,
+                    x.location,
+                    x.search,
+                    s.is_new,
+                    _when(s.first_seen),
+                    s.reference_price,
+                    "; ".join(s.reasons),
+                    x.url,
+                ]
+            )
 
 
-def write_html(finds: list[Scored], total: int, path: Path) -> None:
-    cards = []
-    for s in finds:
-        l = s.listing
-        e = html.escape
-        img = f'<img src="{e(l.image)}" loading="lazy">' if l.image else '<div class="noimg"></div>'
-        new = '<span class="new">new</span>' if getattr(s, "is_new", False) else ""
-        reasons = "".join(f"<li>{e(r)}</li>" for r in s.reasons)
-        cards.append(f"""
-<a class="card" href="{e(l.url)}" target="_blank" rel="noopener">
-  {img}
-  <div class="body">
-    <div class="top"><span class="price">{_price(s)}</span><span class="score">{s.score:.0f}</span></div>
-    <div class="title">{e(l.title)} {new}</div>
-    <div class="meta">{e(l.location)} · {e(l.search)}</div>
-    <ul>{reasons}</ul>
-  </div>
-</a>""")
+def items(scored: list[Scored], embed_photos: bool = True, everything: bool = False) -> list[dict]:
+    """Every listing with a positive score, as plain data for the report pages.
+    everything=True also keeps the ones with nothing special about them (score 0);
+    wanted ads, sold and pending listings (below 0) are always left out.
+    embed_photos=False leaves saved photos as files (the app serves them itself)."""
+    out = []
+    for s in scored:
+        if s.score < 0 or (s.score == 0 and not everything):
+            continue
+        x = s.listing
+        out.append(
+            {
+                "score": s.score,
+                "price": x.price,
+                "original_price": x.original_price,
+                "currency": x.currency,
+                "title": x.title,
+                "location": x.location,
+                "search": x.search,
+                "url": x.url,
+                "image": picture(x) if embed_photos else x.image,
+                "has_photo_file": bool(x.image_file) and Path(x.image_file).exists(),
+                "reasons": s.reasons,
+                "is_new": s.is_new,
+                "first_seen": s.first_seen,
+                "reference_price": s.reference_price,
+                "reference_source": s.reference_source,
+                "photo_tags": x.photo_tags,
+                "id": x.id,
+            }
+        )
+    return out
+
+
+def write_json(scored: list[Scored], total: int, threshold: float, path: Path, **meta) -> None:
+    """The search box's results, for the app page: every listing it found, best first."""
+    found = items(sorted(scored, key=lambda s: -s.score), embed_photos=False, everything=True)
+    data = {**meta, "threshold": threshold, "total": total, "items": found}
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def write_html(scored: list[Scored], total: int, threshold: float, path: Path) -> None:
+    """Every listing with a positive score goes in; the page hides those under `threshold`
+    until you drag the slider down."""
+    found = items(scored)
+    n_finds = sum(1 for i in found if i["score"] >= threshold)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    path.write_text(f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Marketplace finds {stamp}</title>
-<style>
-body {{ font: 15px/1.4 system-ui, sans-serif; margin: 24px; background: #f6f6f4; color: #222; }}
-h1 {{ font-size: 20px; margin: 0 0 4px; }} p.sub {{ color: #666; margin: 0 0 20px; }}
-.grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }}
-.card {{ background: #fff; border-radius: 10px; overflow: hidden; text-decoration: none; color: inherit;
-        box-shadow: 0 1px 3px rgba(0,0,0,.08); }}
-.card:hover {{ box-shadow: 0 3px 10px rgba(0,0,0,.15); }}
-.card img, .noimg {{ width: 100%; height: 180px; object-fit: cover; background: #ddd; display: block; }}
-.body {{ padding: 10px 12px 12px; }}
-.top {{ display: flex; justify-content: space-between; align-items: center; }}
-.price {{ font-weight: 700; font-size: 17px; }} .price s {{ color: #999; font-weight: 400; font-size: 13px; }}
-.score {{ background: #1f6f43; color: #fff; border-radius: 12px; padding: 1px 9px; font-size: 13px; }}
-.title {{ margin: 4px 0 2px; }} .meta {{ color: #777; font-size: 13px; }}
-.new {{ background: #e8a317; color: #fff; border-radius: 4px; padding: 0 5px; font-size: 11px; }}
-ul {{ margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: #444; }}
-</style></head><body>
-<h1>Marketplace finds</h1>
-<p class="sub">{len(finds)} worth a look out of {total} listings · {stamp}</p>
-<div class="grid">{''.join(cards)}</div>
-</body></html>
-""")
+    # "</" can't appear inside a <script> block, so escape it.
+    data = json.dumps({"threshold": threshold, "items": found}).replace("</", "<\\/")
+    template = resources.files("mpdeals").joinpath("templates/report.html").read_text("utf-8")
+    page = (
+        template.replace("__STAMP__", stamp)
+        .replace("__SUMMARY__", f"{n_finds} worth a look out of {total} listings · {stamp}")
+        .replace("__DATA__", data)
+    )
+    path.write_text(page, encoding="utf-8")
