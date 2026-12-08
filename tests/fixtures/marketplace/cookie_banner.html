@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- EU visitor view: a cookie dialog appears first; listings render after a choice. -->
+<html><head><meta charset="utf-8"><title>Marketplace | Facebook</title></head><body>
+<div role="main" id="main"></div>
+<div role="dialog" id="consent">
+  <h2>Allow the use of cookies from Facebook on this browser?</h2>
+  <div role="button" id="allow">Allow all cookies</div>
+  <div role="button" id="decline">Decline optional cookies</div>
+</div>
+<script>
+  window.choice = null;
+  function show() {
+    document.getElementById('consent').remove();
+    document.getElementById('main').innerHTML =
+      '<a href="/marketplace/item/5001/"><span>€25</span><br><span>Garden chairs</span><br><span>Waterford</span></a>';
+  }
+  document.getElementById('allow').onclick = () => { window.choice = 'allow'; show(); };
+  document.getElementById('decline').onclick = () => { window.choice = 'decline'; show(); };
+</script>
+</body></html>

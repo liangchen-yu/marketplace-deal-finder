@@ -123,11 +123,20 @@ def cmd_scan(args) -> None:
         raise SystemExit(f"Last scan was recent. Try again in {mins:.0f} min (or --force).")
     store.mark_run()
 
-    raw = browser.collect(searches, cfg.browser, cfg.data_path / "images")
+    log: list[dict] = []
+    raw = browser.collect(
+        searches,
+        cfg.browser,
+        image_dir=cfg.data_path / "images",
+        debug_dir=cfg.data_path / "debug",
+        always_debug=args.debug,
+        log=log,
+    )
     deal_prices = {s.name: s.deal_price for s in searches}
     snap = cfg.data_path / f"snapshot-{datetime.now():%Y%m%d-%H%M%S}.json"
     snap.write_text(
-        json.dumps({"deal_prices": deal_prices, "cards": raw}, indent=1), encoding="utf-8"
+        json.dumps({"deal_prices": deal_prices, "pages": log, "cards": raw}, indent=1),
+        encoding="utf-8",
     )
     print(f"Saved raw cards to {snap}")
     threshold = args.threshold if args.threshold is not None else cfg.report_threshold
@@ -244,6 +253,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--only", nargs="+", metavar="NAME", help="run only these searches")
     p.add_argument("--force", action="store_true", help="skip the wait between runs")
+    p.add_argument("--debug", action="store_true", help="save a snapshot of every page")
     p = add("rescore", "re-score a saved snapshot without the browser", cmd_rescore, output=True)
     p.add_argument("snapshot", help="a snapshot-*.json file from an earlier scan")
     p.add_argument(

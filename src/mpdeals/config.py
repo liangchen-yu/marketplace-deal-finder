@@ -38,6 +38,9 @@ class BrowserConfig:
     delay_seconds: tuple[float, float] = (3.0, 8.0)
     min_minutes_between_runs: int = 30
     save_images: bool = True  # keep listing photos so old reports still show them
+    page_timeout_seconds: int = 20
+    max_pages_per_run: int = 30  # cap on page loads per scan (slices add up fast)
+    cookie_banner: str = "decline"  # EU cookie dialog: "decline" optional cookies, or "leave" it
 
 
 @dataclass
@@ -84,6 +87,8 @@ def load(path: str | Path) -> Config:
         b["delay_seconds"] = (float(lo), float(hi))
     if b.get("mode", "logged_out") not in ("logged_out", "logged_in"):
         raise SystemExit(f'{path}: [browser] mode must be "logged_out" or "logged_in"')
+    if b.get("cookie_banner", "decline") not in ("decline", "leave"):
+        raise SystemExit(f'{path}: [browser] cookie_banner must be "decline" or "leave"')
     searches = [
         _build(Search, s, f"{path} [[search]] #{i + 1}")
         for i, s in enumerate(raw.get("search", []))

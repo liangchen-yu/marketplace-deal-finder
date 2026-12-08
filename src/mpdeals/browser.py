@@ -13,26 +13,38 @@ Two modes (`[browser] mode` in config.toml):
 
 Both read only what is on screen, one page at a time, never in parallel.
 Meta's terms forbid automated collection either way; keep runs small and rare.
+
+How listings are found, most reliable first (so a Facebook redesign degrades
+gracefully instead of silently returning nothing):
+1. links to /marketplace/item/<id>/ and the text inside them
+2. the same links' aria-label / photo alt text, if the text is empty
+3. listing data Facebook already embedded in the page (JSON in <script> tags)
+When a page yields nothing, a screenshot and the page HTML are saved to
+<data_dir>/debug/ with a hint about why (login wall, cookie banner, layout change).
 """
 
 from __future__ import annotations
 
+import contextlib
+import json
 import random
 import re
 import time
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 from .config import BrowserConfig, Search
 
 BASE = "https://www.facebook.com/marketplace"
+ITEM_LINK = 'a[href*="/marketplace/item/"], a[href*="/commerce/listing/"]'
 
-# Runs in the page: grab every link to a listing plus the card's visible text.
+# Runs in the page: every link to a listing, its visible text, aria-label and photo.
 COLLECT_JS = """
-() => {
+(selector) => {
   const out = [];
-  for (const a of document.querySelectorAll('a[href*="/marketplace/item/"]')) {
+  for (const a of document.querySelectorAll(selector)) {
     const img = a.querySelector('img');
     let src = '';
     if (img) {
@@ -40,41 +52,66 @@ COLLECT_JS = """
       if (!src && img.srcset) src = img.srcset.split(',')[0].trim().split(' ')[0];
       if (src.startsWith('data:')) src = '';  // lazy-load placeholder, not the photo
     }
-    out.push({href: a.getAttribute('href'), text: a.innerText || '', img: src});
+    out.push({
+      href: a.getAttribute('href') || '',
+      text: a.innerText || '',
+      aria: a.getAttribute('aria-label') || '',
+      alt: img ? (img.getAttribute('alt') || '') : '',
+      img: src,
+    });
   }
   return out;
 }
 """
-ITEM_ID = re.compile(r"/marketplace/item/(\d+)")
+
+# Runs in the page: JSON blobs Facebook embedded that mention listings.
+EMBEDDED_JS = """
+() => [...document.querySelectorAll('script[type="application/json"]')]
+  .map((s) => s.textContent || '')
+  .filter((t) => t.includes('marketplace_listing_title'))
+  .slice(0, 50)
+"""
+
+# Runs in the page: what kind of page is this?
+STATE_JS = """
+(selector) => {
+  const q = (s) => document.querySelector(s);
+  const dialogs = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')];
+  const dialogText = dialogs.map((d) => d.innerText || '').join(' ').toLowerCase();
+  return {
+    title: document.title,
+    item_links: document.querySelectorAll(selector).length,
+    login_form: !!q('[role="dialog"] input[name="email"], [role="dialog"] input[name="pass"]')
+                || !!q('form[action*="login"] input[name="pass"]'),
+    cookie_banner: /cookie/.test(dialogText) && /(allow|decline|essential|accept)/.test(dialogText),
+    text_sample: (document.body ? document.body.innerText : '').slice(0, 300),
+  };
+}
+"""
+
+# Buttons that DECLINE optional cookies in Facebook's EU consent dialog. We never
+# click "allow all". GUESS: English wording as of 2026.
+DECLINE_COOKIES = re.compile(
+    r"^(decline optional cookies|only allow essential cookies|reject optional cookies"
+    r"|decline all|reject all)$",
+    re.IGNORECASE,
+)
+ITEM_ID = re.compile(r"/(?:marketplace/item|commerce/listing)/(\d+)")
+LOGIN_PATH = re.compile(r"^/(login|checkpoint)(/|\.php|$)")
 MAX_IMAGE_BYTES = 600_000
 
 
-def save_images(page, cards: dict[str, dict], image_dir: Path | None) -> int:
-    """Keep a copy of each listing photo. Facebook photo links expire after a while,
-    so without this, older reports lose their pictures. The browser has usually
-    loaded these already, so this is a cheap request to the same image server."""
-    if image_dir is None:
-        return 0
-    image_dir.mkdir(parents=True, exist_ok=True)
-    saved = 0
-    for c in cards.values():
-        m = ITEM_ID.search(c.get("href", ""))
-        src = c.get("img", "")
-        if not m or not src.startswith("http"):
-            continue
-        dest = image_dir / f"{m.group(1)}.jpg"
-        if not dest.exists():
-            try:
-                r = page.request.get(src, timeout=15_000)
-                body = r.body() if r.ok else b""
-            except Exception:
-                body = b""
-            if not body or len(body) > MAX_IMAGE_BYTES:
-                continue
-            dest.write_bytes(body)
-            saved += 1
-        c["img_file"] = str(dest)
-    return saved
+@dataclass
+class SliceResult:
+    name: str
+    url: str
+    cards: dict[str, dict] = field(default_factory=dict)
+    status: str = "ok"  # ok | empty | login_wall | timeout | error | blocked
+    note: str = ""
+    debug_file: str = ""
+
+
+# --------------------------------------------------------------------------- URLs
 
 
 def search_url(s: Search) -> str:
@@ -108,27 +145,6 @@ def search_url(s: Search) -> str:
     return f"{path}?{urlencode(params)}"
 
 
-def _pause(cfg: BrowserConfig) -> None:
-    lo, hi = cfg.delay_seconds
-    time.sleep(random.uniform(lo, hi))
-
-
-def _context(p, cfg: BrowserConfig, headless: bool):
-    """Logged in: your saved profile. Logged out: a throwaway browser with no cookies."""
-    opts = {"viewport": {"width": 1280, "height": 900}, "locale": "en-IE"}
-    launch = {"headless": headless}
-    if cfg.channel:  # e.g. "chrome" or "msedge": use the browser you already have
-        launch["channel"] = cfg.channel
-    if cfg.mode == "logged_out":
-        browser = p.chromium.launch(**launch)
-        ctx = browser.new_context(**opts)
-        ctx.on("close", lambda _: browser.close())
-        return ctx
-    profile = Path(cfg.profile_dir).expanduser()
-    profile.mkdir(parents=True, exist_ok=True)
-    return p.chromium.launch_persistent_context(str(profile), **launch, **opts)
-
-
 def _bands(s: Search) -> list[tuple[float | None, float | None]]:
     if not s.price_bands:
         return [(s.min_price, s.max_price)]
@@ -139,6 +155,10 @@ def _bands(s: Search) -> list[tuple[float | None, float | None]]:
     else:
         edges.append(None)
     return list(zip(edges, edges[1:], strict=False))
+
+
+def _band_label(lo, hi) -> str:
+    return f"{lo:g}-{hi:g}" if hi is not None else f"{lo:g}+"
 
 
 def expand(searches: list[Search]) -> list[tuple[str, Search]]:
@@ -158,39 +178,228 @@ def expand(searches: list[Search]) -> list[tuple[str, Search]]:
         for cat in s.categories or [s.category]:
             for lo, hi in _bands(s):
                 parts = [p for p in (cat, _band_label(lo, hi) if s.price_bands else "") if p]
-                out.append(
-                    (
-                        s.name,
-                        replace(
-                            s,
-                            name=f"{s.name} [{' '.join(parts)}]",
-                            category=cat,
-                            min_price=lo,
-                            max_price=hi,
-                            sort_by="creation_time_descend",
-                            price_bands=[],
-                            categories=[],
-                        ),
-                    )
+                slice_ = replace(
+                    s,
+                    name=f"{s.name} [{' '.join(parts)}]",
+                    category=cat,
+                    min_price=lo,
+                    max_price=hi,
+                    sort_by="creation_time_descend",
+                    price_bands=[],
+                    categories=[],
                 )
+                out.append((s.name, slice_))
     return out
 
 
-def _band_label(lo, hi) -> str:
-    return f"{lo:g}-{hi:g}" if hi is not None else f"{lo:g}+"
+# ------------------------------------------------------------- reading the page
 
 
-def _login_wall(page) -> bool:
-    """True if Facebook sent us to its login page or put a login dialog over the results.
-    We only detect it so we can stop; we never close or hide it."""
-    if "/login" in page.url:
-        return True
-    return bool(
-        page.evaluate(
-            """() => !!document.querySelector('[role="dialog"] input[name="email"], '
-             + '[role="dialog"] input[name="pass"]')"""
+def _get(d: dict, *path, default=None):
+    for key in path:
+        if not isinstance(d, dict):
+            return default
+        d = d.get(key)
+    return d if d is not None else default
+
+
+def _walk(node, found: list[dict], depth: int = 0) -> None:
+    if depth > 60:
+        return
+    if isinstance(node, dict):
+        if "marketplace_listing_title" in node and node.get("id"):
+            found.append(node)
+        for v in node.values():
+            if isinstance(v, dict | list):
+                _walk(v, found, depth + 1)
+    elif isinstance(node, list):
+        for v in node:
+            _walk(v, found, depth + 1)
+
+
+def cards_from_embedded(blobs: list[str]) -> list[dict]:
+    """Listing cards from the JSON Facebook embeds in the page.
+
+    GUESS: field names (marketplace_listing_title, listing_price.formatted_amount,
+    strikethrough_price, location.reverse_geocode, primary_listing_photo, is_sold,
+    is_pending) match what Marketplace pages carried in 2025-26. Unknown fields
+    are skipped, so a change here means fewer fallback cards, not a crash.
+    """
+    nodes: list[dict] = []
+    for blob in blobs:
+        try:
+            _walk(json.loads(blob), nodes)
+        except (ValueError, RecursionError):
+            continue
+    cards = []
+    for n in nodes:
+        listing_id = str(n.get("id", ""))
+        if not listing_id.isdigit():
+            continue
+        price = _get(n, "listing_price", "formatted_amount", default="")
+        old = _get(n, "strikethrough_price", "formatted_amount", default="")
+        geo = _get(n, "location", "reverse_geocode", default={}) or {}
+        city = _get(geo, "city_page", "display_name") or ", ".join(
+            x for x in (geo.get("city"), geo.get("state")) if x
         )
-    )
+        status = [s for s, flag in (("sold", "is_sold"), ("pending", "is_pending")) if n.get(flag)]
+        cards.append(
+            {
+                "href": f"/marketplace/item/{listing_id}/",
+                "title": n.get("custom_title") or n.get("marketplace_listing_title") or "",
+                "price_text": f"{price}{old}" if old and old != price else price,
+                "location": city or "",
+                "img": _get(n, "primary_listing_photo", "image", "uri", default="")
+                or _get(n, "primary_listing_photo", "listing_image", "uri", default=""),
+                "status": status,
+                "source": "embedded",
+            }
+        )
+    return cards
+
+
+def merge_cards(dom: list[dict], embedded: list[dict]) -> dict[str, dict]:
+    """DOM cards win (they're what's on screen); embedded data fills gaps."""
+    out: dict[str, dict] = {}
+    for c in dom:
+        m = ITEM_ID.search(c.get("href", ""))
+        if m:
+            out.setdefault(m.group(1), c)
+    for c in embedded:
+        m = ITEM_ID.search(c["href"])
+        if not m:
+            continue
+        have = out.get(m.group(1))
+        if have is None:
+            out[m.group(1)] = c
+        else:
+            if not (have.get("text") or "").strip():
+                have.update({k: c[k] for k in ("title", "price_text", "location") if c.get(k)})
+            if not have.get("img") and c.get("img"):
+                have["img"] = c["img"]
+            if c.get("status"):
+                have["status"] = sorted(set(have.get("status", [])) | set(c["status"]))
+    return out
+
+
+def page_state(page) -> dict:
+    state = page.evaluate(STATE_JS, ITEM_LINK)
+    state["url"] = page.url
+    state["login_redirect"] = bool(LOGIN_PATH.match(urlparse(page.url).path))
+    return state
+
+
+def read_cards(page) -> dict[str, dict]:
+    dom = page.evaluate(COLLECT_JS, ITEM_LINK)
+    try:
+        blobs = page.evaluate(EMBEDDED_JS)
+    except Exception:
+        blobs = []
+    return merge_cards(dom, cards_from_embedded(blobs))
+
+
+def decline_cookie_banner(page) -> bool:
+    """Click "Decline optional cookies" if Facebook's EU consent dialog is up.
+    Never accepts; returns True if a decline button was clicked."""
+    for b in page.query_selector_all('[role="dialog"] [role="button"], [role="dialog"] button'):
+        label = ((b.inner_text() or "") or (b.get_attribute("aria-label") or "")).strip()
+        if DECLINE_COOKIES.match(label):
+            b.click()
+            page.wait_for_timeout(800)
+            return True
+    return False
+
+
+def wait_for_listings(page, timeout_ms: int) -> None:
+    """Wait until listing links, a login form or a cookie dialog appear (or time out)."""
+    js = """(selector) => document.querySelector(selector)
+        || document.querySelector('input[name="pass"]')
+        || document.querySelector('[role="dialog"]')"""
+    with contextlib.suppress(Exception):  # timing out is fine: page_state() explains it
+        page.wait_for_function(js, arg=ITEM_LINK, timeout=timeout_ms)
+
+
+def explain(state: dict) -> str:
+    if state.get("login_redirect"):
+        return "Facebook sent the browser to its login page."
+    if state.get("login_form") and not state.get("item_links"):
+        return "A login wall covers the page and no listings were visible."
+    if state.get("cookie_banner") and not state.get("item_links"):
+        return "A cookie consent dialog is showing and no listings were visible."
+    if not state.get("item_links"):
+        return (
+            "No listing links found. Marketplace may have changed its layout, the area "
+            "or filters may match nothing, or Facebook served a different page."
+        )
+    return ""
+
+
+def save_debug(page, debug_dir: Path, name: str, state: dict) -> str:
+    """Screenshot + HTML + state, for figuring out what Facebook showed. Kept locally.
+    In logged-in mode these can include your name: don't post them publicly."""
+    debug_dir.mkdir(parents=True, exist_ok=True)
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60] or "page"
+    base = debug_dir / f"{datetime.now():%Y%m%d-%H%M%S}-{slug}"
+    with contextlib.suppress(Exception):
+        page.screenshot(path=str(base.with_suffix(".png")), full_page=False)
+    with contextlib.suppress(Exception):
+        base.with_suffix(".html").write_text(page.content(), encoding="utf-8")
+    base.with_suffix(".json").write_text(json.dumps(state, indent=1), encoding="utf-8")
+    return str(base.with_suffix(".png"))
+
+
+def save_images(page, cards: dict[str, dict], image_dir: Path | None) -> int:
+    """Keep a copy of each listing photo. Facebook photo links expire after a while,
+    so without this, older reports lose their pictures. The browser has usually
+    loaded these already, so this is a cheap request to the same image server."""
+    if image_dir is None:
+        return 0
+    image_dir.mkdir(parents=True, exist_ok=True)
+    saved = 0
+    for c in cards.values():
+        m = ITEM_ID.search(c.get("href", ""))
+        src = c.get("img", "")
+        if not m:
+            continue
+        dest = image_dir / f"{m.group(1)}.jpg"
+        if not dest.exists():
+            if not src.startswith("http"):
+                continue
+            try:
+                r = page.request.get(src, timeout=15_000)
+                body = r.body() if r.ok else b""
+            except Exception:
+                body = b""
+            if not body or len(body) > MAX_IMAGE_BYTES:
+                continue
+            dest.write_bytes(body)
+            saved += 1
+        c["img_file"] = str(dest)
+    return saved
+
+
+# ------------------------------------------------------------------ the browser
+
+
+def _pause(cfg: BrowserConfig, scale: float = 1.0) -> None:
+    lo, hi = cfg.delay_seconds
+    time.sleep(random.uniform(lo, hi) * scale)
+
+
+def _context(p, cfg: BrowserConfig, headless: bool):
+    """Logged in: your saved profile. Logged out: a throwaway browser with no cookies."""
+    opts = {"viewport": {"width": 1280, "height": 900}, "locale": "en-IE"}
+    launch = {"headless": headless}
+    if cfg.channel:  # e.g. "chrome" or "msedge": use the browser you already have
+        launch["channel"] = cfg.channel
+    if cfg.mode == "logged_out":
+        browser = p.chromium.launch(**launch)
+        ctx = browser.new_context(**opts)
+        ctx.on("close", lambda _: browser.close())
+        return ctx
+    profile = Path(cfg.profile_dir).expanduser()
+    profile.mkdir(parents=True, exist_ok=True)
+    return p.chromium.launch_persistent_context(str(profile), **launch, **opts)
 
 
 def _playwright():
@@ -199,7 +408,9 @@ def _playwright():
     except ImportError as e:  # pragma: no cover
         raise SystemExit(
             "Playwright is not installed. Run:\n"
-            "  pip install 'mpdeals[browser]'\n  playwright install chromium"
+            '  pip install -e ".[browser]"\n'
+            "  python -m playwright install chromium\n"
+            '(or set channel = "chrome" under [browser] to use your installed Chrome)'
         ) from e
     return sync_playwright()
 
@@ -219,55 +430,132 @@ def login(cfg: BrowserConfig) -> None:
     print(f"Saved login in {cfg.profile_dir}")
 
 
-def _read_cards(page, into: dict[str, dict]) -> None:
-    for c in page.evaluate(COLLECT_JS):
-        into.setdefault(c["href"].split("?")[0], c)
+def scan_slice(
+    page,
+    s: Search,
+    cfg: BrowserConfig,
+    debug_dir: Path | None = None,
+    always_debug: bool = False,
+) -> SliceResult:
+    """Load one search page and read its listings. Never scrolls in logged-out mode."""
+    url = search_url(s)
+    res = SliceResult(s.name, url)
+    try:
+        page.goto(url, wait_until="domcontentloaded", timeout=cfg.page_timeout_seconds * 1000)
+    except Exception as e:
+        res.status, res.note = "timeout", f"page didn't load: {str(e).splitlines()[0]}"
+        return res
+    wait_for_listings(page, cfg.page_timeout_seconds * 1000)
+    state = page_state(page)
+    if state["cookie_banner"] and cfg.cookie_banner == "decline" and decline_cookie_banner(page):
+        wait_for_listings(page, 5000)
+        state = page_state(page)
+    _pause(cfg, 0.5)  # let photos on screen finish loading
+
+    if state["login_redirect"]:
+        res.status = "login_wall"
+    elif cfg.mode == "logged_out":
+        res.cards = read_cards(page)  # first screen only, as it is
+        if state["login_form"]:
+            res.status = "login_wall" if not res.cards else "ok"
+            res.note = "login wall appeared (expected when logged out); read what was visible"
+    else:
+        if state["login_form"]:
+            res.status = "login_wall"
+        else:
+            for _ in range(cfg.max_scrolls):
+                res.cards.update({k: v for k, v in read_cards(page).items() if k not in res.cards})
+                if len(res.cards) >= cfg.max_listings_per_search:
+                    break
+                page.mouse.wheel(0, random.randint(1800, 3200))
+                _pause(cfg)
+                if page_state(page)["login_form"]:
+                    break
+
+    if res.status == "ok" and not res.cards:
+        res.status = "empty"
+    if not res.cards and not res.note:
+        res.note = explain(state)
+    if debug_dir is not None and (always_debug or not res.cards):
+        res.debug_file = save_debug(page, debug_dir, s.name, state)
+    return res
+
+
+def _run_slices(page, slices, cfg, results, image_dir, debug_dir, always_debug, log) -> None:
+    walls = 0
+    for i, (parent, s) in enumerate(slices):
+        if i:
+            _pause(cfg)
+        res = scan_slice(page, s, cfg, debug_dir, always_debug)
+        if res.status == "timeout":  # one retry, after a longer pause
+            _pause(cfg, 2)
+            res = scan_slice(page, s, cfg, debug_dir, always_debug)
+        photos = save_images(page, res.cards, image_dir) if cfg.save_images else 0
+        for k, c in res.cards.items():
+            results[parent].setdefault(k, c)
+        line = f"[{s.name}] {len(res.cards)} listings, {photos} new photos"
+        if res.status != "ok" or res.note:
+            line += f"  ({res.status}: {res.note})" if res.note else f"  ({res.status})"
+        print(line)
+        if res.debug_file:
+            print(f"    debug snapshot: {res.debug_file}")
+        if log is not None:
+            log.append(
+                {
+                    "slice": s.name,
+                    "url": res.url,
+                    "status": res.status,
+                    "listings": len(res.cards),
+                    "note": res.note,
+                }
+            )
+        walls += res.status == "login_wall"
+        if cfg.mode == "logged_in" and res.status == "login_wall":
+            raise SystemExit("Not logged in (or Facebook wants a check). Run `mpdeals login`.")
+        if cfg.mode == "logged_out" and walls >= 3 and not any(results.values()):
+            print("Facebook is asking for a login before showing anything. Stopping early.")
+            return
 
 
 def collect(
-    searches: list[Search], cfg: BrowserConfig, image_dir: Path | None = None
+    searches: list[Search],
+    cfg: BrowserConfig,
+    image_dir: Path | None = None,
+    debug_dir: Path | None = None,
+    always_debug: bool = False,
+    log: list[dict] | None = None,
+    page=None,
 ) -> dict[str, list[dict]]:
-    """Return {search name: [raw card dicts]}. Photos are saved to image_dir if given."""
-    logged_out = cfg.mode == "logged_out"
+    """Return {search name: [raw card dicts]}. Photos are saved to image_dir if given.
+    Per-page results are appended to `log` if given. Pass `page` to use a browser page
+    you already have (tests do this); otherwise a browser is started and closed."""
     slices = expand(searches)
-    results: dict[str, dict[str, dict]] = {s.name: {} for s in searches}
-    walled = 0
-    with _playwright() as p:
-        ctx = _context(p, cfg, headless=cfg.headless)
-        page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        for i, (parent, s) in enumerate(slices):
-            if i:
-                _pause(cfg)
-            url = search_url(s)
-            print(f"[{s.name}] {url}")
-            page.goto(url, wait_until="domcontentloaded")
-            _pause(cfg)
-            cards: dict[str, dict] = {}
-            if logged_out:
-                # First screen only. If a login wall is already up, take what is
-                # visible behind it (nothing, if Facebook redirected) and move on.
-                if "/login" not in page.url:
-                    _read_cards(page, cards)
-                if _login_wall(page):
-                    walled += 1
-            else:
-                if _login_wall(page):
-                    ctx.close()
-                    raise SystemExit("Not logged in. Run `mpdeals login` first.")
-                for _ in range(cfg.max_scrolls):
-                    _read_cards(page, cards)
-                    if len(cards) >= cfg.max_listings_per_search:
-                        break
-                    page.mouse.wheel(0, random.randint(1800, 3200))
-                    _pause(cfg)
-            photos = save_images(page, cards, image_dir) if cfg.save_images else 0
-            for k, c in cards.items():
-                results[parent].setdefault(k, c)
-            print(f"[{s.name}] {len(cards)} cards, {photos} new photos")
-        ctx.close()
-    if logged_out and walled and not any(results.values()):
+    if len(slices) > cfg.max_pages_per_run:
+        skipped = len(slices) - cfg.max_pages_per_run
         print(
-            "Facebook asked for a login before showing any listings. Try again later, "
-            'or switch to mode = "logged_in" in config.toml.'
+            f"Your searches add up to {len(slices)} pages; this run loads the first "
+            f"{cfg.max_pages_per_run} (max_pages_per_run) and skips {skipped}. Use fewer "
+            "price_bands/categories, or raise the limit if you're sure."
         )
-    return {k: list(v.values())[: cfg.max_listings_per_search * 4] for k, v in results.items()}
+        slices = slices[: cfg.max_pages_per_run]
+    results: dict[str, dict[str, dict]] = {s.name: {} for s in searches}
+    if page is not None:
+        _run_slices(page, slices, cfg, results, image_dir, debug_dir, always_debug, log)
+    else:
+        with _playwright() as p:
+            ctx = _context(p, cfg, headless=cfg.headless)
+            try:
+                pg = ctx.pages[0] if ctx.pages else ctx.new_page()
+                _run_slices(pg, slices, cfg, results, image_dir, debug_dir, always_debug, log)
+            finally:
+                ctx.close()
+    if not any(results.values()):
+        hint = (
+            "Try again later, check the debug snapshots, or switch to "
+            'mode = "logged_in" in config.toml.'
+            if cfg.mode == "logged_out"
+            else "Check the debug snapshots."
+        )
+        print(f"No listings found in any search. {hint}")
+    cap = cfg.max_listings_per_search * 4
+    return {k: list(v.values())[:cap] for k, v in results.items()}
