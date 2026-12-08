@@ -4,11 +4,11 @@ or pick a category ("for sale", "as pictured", "€20").
 Two optional taggers, chosen with `[photos] tagger` in config.toml:
 
 - "clip": a free model that runs on your own computer (OpenCLIP ViT-B-32).
-  Install with `pip install -e '.[photos]'` (about 1.5 GB with PyTorch; the model
+  Install with `pip install -e ".[photos]"` (about 1.5 GB with PyTorch; the model
   downloads once on first use, about 600 MB). Roughly 0.1-0.3 s per photo on a
   laptop CPU. Photos never leave your computer. Good at broad things (bike, sofa,
   phone), weaker at fine detail (exact model, condition).
-- "claude": Anthropic's Claude vision API. Install with `pip install -e '.[claude]'`
+- "claude": Anthropic's Claude vision API. Install with `pip install -e ".[claude]"`
   and log in with `ant auth login` or set ANTHROPIC_API_KEY. More accurate, costs
   money per photo (see README), and sends each photo to Anthropic.
 
@@ -116,7 +116,8 @@ class ClipTagger:
             import torch
         except ImportError as e:
             raise SystemExit(
-                "The local photo tagger isn't installed. Run:\n  pip install -e '.[photos]'"
+                "The local photo tagger isn't installed. Run:\n"
+                '  python -m pip install -e ".[photos]"'
             ) from e
         self.torch = torch
         self.cfg = cfg
@@ -189,7 +190,8 @@ class ClaudeTagger:
             import anthropic
         except ImportError as e:
             raise SystemExit(
-                "The Claude photo tagger isn't installed. Run:\n  pip install -e '.[claude]'"
+                "The Claude photo tagger isn't installed. Run:\n"
+                '  python -m pip install -e ".[claude]"'
             ) from e
         self.anthropic = anthropic
         self.client = anthropic.Anthropic()

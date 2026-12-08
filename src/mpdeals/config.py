@@ -75,10 +75,17 @@ def load(path: str | Path) -> Config:
     path = Path(path)
     if not path.exists():
         raise SystemExit(f"No config at {path}. Run `mpdeals init` to create one.")
+    text = path.read_text(encoding="utf-8-sig")  # -sig: Notepad may add a BOM
     try:
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        raw = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
-        raise SystemExit(f"{path}: {e}") from e
+        hint = ""
+        if "\\" in text:
+            hint = (
+                '\nWindows paths: use forward slashes ("C:/Users/me/...") or single quotes '
+                "('C:\\Users\\me\\...')."
+            )
+        raise SystemExit(f"{path}: {e}{hint}") from e
     b = dict(raw.get("browser", {}))
     if "delay_seconds" in b:
         lo, hi = b["delay_seconds"]

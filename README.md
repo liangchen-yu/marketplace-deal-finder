@@ -19,20 +19,52 @@ costs new.**
 
 ## Quick start
 
+You need [Python 3.11+](https://www.python.org/downloads/) and
+[Git](https://git-scm.com/downloads). On Windows, tick **"Add python.exe to PATH"**
+in the Python installer.
+
+**Windows (PowerShell)**
+
+```powershell
+git clone https://github.com/liangchen-yu/marketplace-deal-finder
+cd marketplace-deal-finder
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[browser]"
+python -m playwright install chromium
+mpdeals doctor
+```
+
+If `Activate.ps1` is blocked ("running scripts is disabled"), run this once and
+then try again: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+
+**macOS / Linux**
+
 ```bash
 git clone https://github.com/liangchen-yu/marketplace-deal-finder
 cd marketplace-deal-finder
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e '.[browser]'
-playwright install chromium
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[browser]"
+python -m playwright install chromium
+mpdeals doctor
+```
 
-mpdeals demo      # see a report from made-up sample data, no Facebook needed
+Then, on any system:
+
+```
+mpdeals demo      # a report from made-up sample data, no Facebook needed
 mpdeals init      # creates config.toml: set your area and searches
 mpdeals scan      # run your searches and open the report
 ```
 
-No Facebook account is needed by default. Already have Chrome or Edge? Set
-`channel = "chrome"` under `[browser]` and skip `playwright install chromium`.
+`mpdeals doctor` checks everything (Python, browser, settings, optional extras)
+and prints the exact command to fix anything missing. No Facebook account is
+needed by default. Already have Chrome or Edge? Set `channel = "chrome"` (or
+`"msedge"`) under `[browser]` and skip `playwright install chromium`.
+
+Each new terminal: `cd` into the folder and activate again
+(`.\.venv\Scripts\Activate.ps1` or `source .venv/bin/activate`) before using `mpdeals`.
 
 ## Logged out or logged in
 

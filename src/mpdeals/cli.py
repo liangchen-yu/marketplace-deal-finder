@@ -10,7 +10,9 @@ mpdeals demo                 try it on bundled sample data
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import sys
 import time
 import webbrowser
 from datetime import datetime
@@ -215,6 +217,12 @@ def cmd_dataset(args) -> None:
     print(f"\nWrote {args.out}/. Next: learn/README.md")
 
 
+def cmd_doctor(args) -> None:
+    from . import doctor
+
+    raise SystemExit(doctor.run(args.config, check_browser_start=not args.no_browser))
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="mpdeals", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -245,6 +253,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.set_defaults(fn=fn)
         return p
 
+    p = add("doctor", "check your setup and say what to fix", cmd_doctor, config=True)
+    p.add_argument("--no-browser", action="store_true", help="skip the browser start check")
     p = add("init", "create a config.toml to edit", cmd_init, config=True)
     p.add_argument("--force", action="store_true", help="overwrite an existing file")
     add("login", "logged-in mode only: log in to Facebook once by hand", cmd_login, config=True)
@@ -270,6 +280,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> None:
+    # Never crash on a € sign in an old Windows console or a redirected output file.
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(AttributeError, ValueError):
+            stream.reconfigure(errors="replace")
     args = build_parser().parse_args(argv)
     try:
         args.fn(args)
