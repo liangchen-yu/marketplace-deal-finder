@@ -90,6 +90,7 @@ def site(tmp_path_factory):
     root = tmp_path_factory.mktemp("site")
     for f in FIXTURES.glob("*.html"):
         shutil.copy(f, root / f.name)
+    shutil.copytree(FIXTURES / "find", root / "find")  # a search page for find_cards
     (root / "photos").mkdir()
     for n in (1001, 1002, 2001, 2002, 2003, 3001, 3002):
         (root / "photos" / f"{n}.jpg").write_bytes(b"\xff\xd8\xff\xe0 fake jpeg " + str(n).encode())
@@ -102,6 +103,7 @@ def site(tmp_path_factory):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
+    server.server_close()
 
 
 @pytest.fixture
@@ -216,3 +218,31 @@ def test_collect_respects_page_cap(page, site, capsys):
     out = browser.collect(searches, cfg(max_pages_per_run=2), page=page)
     assert [len(v) for v in out.values()] == [3, 3, 0]
     assert "skips 1" in capsys.readouterr().out
+
+
+def test_find_cards_reads_newest_free_then_price_ranges(page, site, monkeypatch, capsys):
+    monkeypatch.setattr(browser, "BASE", f"{site}/find")
+    base = Search(name="microphone", location="cork", query="microphone")
+    log: list[dict] = []
+    cards = browser.find_cards(base, cfg(), pages=5, log=log, page=page)
+    got = {x.id: x.price for x in parse_cards(cards)}
+    assert [entry["slice"] for entry in log] == [
+        "microphone",
+        "microphone [free]",
+        "microphone [1-30]",  # cut where the prices on the first screen fall
+        "microphone [30-50]",
+        "microphone [50+]",
+    ]
+    assert "minPrice=0" not in log[2]["url"] and "maxPrice=0" in log[1]["url"]
+    assert got["6100"] == 0  # the free page
+    assert {"6010", "6011", "6012"} <= set(got)  # €100+: not on the first screen
+    assert len(got) == 13
+    assert "Looking at up to 5 pages" in capsys.readouterr().out
+
+
+def test_find_cards_free_only(page, site, monkeypatch):
+    monkeypatch.setattr(browser, "BASE", f"{site}/find")
+    base = Search(name="mic", location="cork", query="mic", max_price=0)
+    log: list[dict] = []
+    cards = browser.find_cards(base, cfg(), pages=1, log=log, page=page)
+    assert [x.price for x in parse_cards(cards)] == [0] and len(log) == 1

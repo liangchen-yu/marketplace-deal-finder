@@ -28,7 +28,7 @@ def test_pasted_url_wins():
     [
         ('[[search]]\nname = "a"\nqeury = "typo"\n', "unknown setting"),
         ('[[search]]\nname = "a"\n[[search]]\nname = "a"\n', "different name"),
-        ("[browser]\nheadless = true\n", "at least one"),
+        ('area = "my town"\n', "isn't a Marketplace area"),
         ("[[search]\n", "Expected"),
     ],
 )
@@ -37,6 +37,35 @@ def test_bad_configs_explain_themselves(tmp_path, body, msg):
     p.write_text(body, encoding="utf-8")
     with pytest.raises(SystemExit, match=msg):
         config.load(p)
+
+
+def test_saved_searches_are_optional(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('area = "Cork"\n[browser]\nheadless = true\n', encoding="utf-8")
+    cfg = config.load(p)
+    assert cfg.searches == [] and cfg.area == "cork" and cfg.browser.headless
+
+
+@pytest.mark.parametrize(
+    "typed, area",
+    [
+        ("cork", "cork"),
+        ("  Dublin ", "dublin"),
+        ("https://www.facebook.com/marketplace/galway/", "galway"),
+        ("https://www.facebook.com/marketplace/106078429431815/search?query=tv", "106078429431815"),
+        ("", ""),
+    ],
+)
+def test_area_from_what_people_type(typed, area):
+    assert config.clean_area(typed) == area
+
+
+@pytest.mark.parametrize(
+    "typed", ["new york", "https://www.facebook.com/marketplace/item/123/", "cork!"]
+)
+def test_area_mistakes_are_explained(typed):
+    with pytest.raises(ValueError, match="after /marketplace/"):
+        config.clean_area(typed)
 
 
 def test_missing_config_points_to_init(tmp_path):
@@ -103,12 +132,14 @@ def test_notepad_bom_and_windows_path_hint(tmp_path):
 def test_doctor_reports_without_crashing(tmp_path, capsys):
     from mpdeals import doctor
 
-    assert doctor.run(str(tmp_path / "missing.toml"), check_browser_start=False) == 1
-    assert "mpdeals settings" in capsys.readouterr().out
+    doctor.run(str(tmp_path / "missing.toml"), check_browser_start=False)
+    out = capsys.readouterr().out
+    assert "No settings file" in out and "Run: mpdeals  (it creates one)" in out
     p = tmp_path / "c.toml"
     p.write_text(
         f'data_dir = "{tmp_path.as_posix()}/data"\n[[search]]\nname = "a"\n', encoding="utf-8"
     )
     assert doctor.run(str(p), check_browser_start=False) == 0
     out = capsys.readouterr().out
-    assert "loads: 1 search" in out and "[FAIL]" not in out
+    assert "1 saved search," in out and "[FAIL]" not in out
+    assert "area isn't set" in out

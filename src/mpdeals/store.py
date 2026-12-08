@@ -22,13 +22,18 @@ CREATE TABLE IF NOT EXISTS photo_tags (key TEXT PRIMARY KEY, tags TEXT);
 CREATE TABLE IF NOT EXISTS listing_tags (id TEXT PRIMARY KEY, tags TEXT, tagger TEXT);
 CREATE TABLE IF NOT EXISTS labels (id TEXT PRIMARY KEY, label TEXT, guess TEXT, labelled REAL);
 CREATE TABLE IF NOT EXISTS reference_cache (query TEXT PRIMARY KEY, price REAL, fetched REAL);
+CREATE TABLE IF NOT EXISTS finds (key TEXT, words TEXT, area TEXT, started REAL, pages INTEGER,
+                                  result TEXT);
 """
 
 
 class Store:
     def __init__(self, path: Path):
-        self.db = sqlite3.connect(path)
+        self.db = sqlite3.connect(path, timeout=15)  # a search may be writing at the same time
         self.db.executescript(SCHEMA)
+
+    def close(self) -> None:
+        self.db.close()
 
     def last_run(self) -> float | None:
         row = self.db.execute("SELECT max(started) FROM runs").fetchone()
@@ -116,6 +121,40 @@ class Store:
         """(id, title) of every listing any scan has seen, newest first."""
         rows = self.db.execute("SELECT id, title FROM seen ORDER BY first_seen DESC")
         return [(r[0], r[1] or "") for r in rows]
+
+    # --- the search box (`mpdeals find`) ----------------------------------
+
+    def save_find(self, key: str, words: str, area: str, pages: int, result: str) -> None:
+        self.db.execute(
+            "INSERT INTO finds VALUES (?, ?, ?, ?, ?, ?)",
+            (key, words, area, time.time(), pages, result),
+        )
+        self.db.commit()
+
+    def last_find(self, key: str) -> tuple[float, str] | None:
+        """(when, result file) of the latest search with this key."""
+        row = self.db.execute(
+            "SELECT started, result FROM finds WHERE key = ? ORDER BY started DESC LIMIT 1", (key,)
+        ).fetchone()
+        return (row[0], row[1]) if row else None
+
+    def pages_since(self, since: float) -> int:
+        row = self.db.execute("SELECT sum(pages) FROM finds WHERE started >= ?", (since,))
+        return row.fetchone()[0] or 0
+
+    def oldest_find_since(self, since: float) -> float | None:
+        row = self.db.execute("SELECT min(started) FROM finds WHERE started >= ?", (since,))
+        return row.fetchone()[0]
+
+    def recent_finds(self, limit: int = 8) -> list[dict]:
+        rows = self.db.execute(
+            """SELECT key, words, area, max(started), result FROM finds
+               GROUP BY key ORDER BY max(started) DESC LIMIT ?""",
+            (limit,),
+        )
+        return [
+            {"key": r[0], "words": r[1], "area": r[2], "when": r[3], "result": r[4]} for r in rows
+        ]
 
     def all_labels(self) -> list[tuple[str, str, str]]:
         return list(self.db.execute("SELECT id, label, guess FROM labels ORDER BY id"))

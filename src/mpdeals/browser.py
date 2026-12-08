@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import random
 import re
 import time
@@ -515,6 +516,96 @@ def _run_slices(page, slices, cfg, results, image_dir, debug_dir, always_debug, 
         if cfg.mode == "logged_out" and walls >= 3 and not any(results.values()):
             print("Facebook is asking for a login before showing anything. Stopping early.")
             return
+
+
+def _nice(x: float) -> float:
+    """Round a price to a tidy edge: 37 -> 35, 140 -> 150, 780 -> 800."""
+    if x < 10:
+        return float(max(1, round(x)))
+    step = 10 ** math.floor(math.log10(x)) / 2
+    return round(x / step) * step
+
+
+def price_slices(
+    base: Search, cards: list[dict], bands: int, skip_free: bool = False
+) -> list[Search]:
+    """Up to `bands` narrow price ranges, split where the prices seen so far fall.
+
+    Logged out, Facebook shows only the first screen of each search. A search for
+    "microphone" between €35 and €80, newest first, shows a different first screen
+    than one between €80 and €150, so together they show far more listings.
+    skip_free: free listings have their own page, so the lowest range starts at €1."""
+    from .parse import parse_cards
+
+    if bands < 1:
+        return []
+    lo, hi = base.min_price or 0, base.max_price
+    if skip_free and lo == 0:
+        lo = 1
+    prices = sorted(
+        x.price
+        for x in parse_cards(cards)
+        if x.price is not None and x.price > max(lo, 1) and (hi is None or x.price < hi)
+    )
+    if len(prices) < 6:  # a handful of listings: the first screen already showed them all
+        return []
+    if bands == 1:  # one page left: the upper half of the prices seen
+        cut = _nice(prices[len(prices) // 2])
+        edges = [cut, hi] if lo < cut and (hi is None or cut < hi) else []
+    else:
+        cuts = sorted({_nice(prices[len(prices) * k // bands]) for k in range(1, bands)})
+        edges = [lo] + [c for c in cuts if lo < c and (hi is None or c < hi)] + [hi]
+    return [
+        replace(
+            base,
+            name=f"{base.name} [{_band_label(a, b)}]",
+            min_price=a,
+            max_price=b,
+            sort_by="creation_time_descend",
+        )
+        for a, b in zip(edges, edges[1:], strict=False)
+    ]
+
+
+def find_cards(
+    base: Search,
+    cfg: BrowserConfig,
+    pages: int = 5,
+    image_dir: Path | None = None,
+    debug_dir: Path | None = None,
+    log: list[dict] | None = None,
+    page=None,
+) -> list[dict]:
+    """The search box: the newest listings for some words, the free ones, then narrow
+    price ranges worked out from what those showed. One browser, one page at a time."""
+    first = [(base.name, base)]
+    if pages > 1 and (base.min_price or 0) == 0:
+        # GUESS: maxPrice=0 is how Marketplace's own "Free" price filter looks in the URL.
+        free = replace(base, name=f"{base.name} [free]", min_price=None, max_price=0)
+        first.append((base.name, free))
+    results: dict[str, dict[str, dict]] = {base.name: {}}
+    print(f"Looking at up to {pages} pages on Marketplace...", flush=True)
+
+    def run(pg) -> None:
+        _run_slices(pg, first, cfg, results, image_dir, debug_dir, False, log)
+        seen = list(results[base.name].values())
+        more = price_slices(base, seen, pages - len(first), skip_free=len(first) > 1)
+        if more:
+            _pause(cfg)
+            _run_slices(
+                pg, [(base.name, s) for s in more], cfg, results, image_dir, debug_dir, False, log
+            )
+
+    if page is not None:
+        run(page)
+    else:
+        with _playwright() as p:
+            ctx = _context(p, cfg, headless=cfg.headless)
+            try:
+                run(ctx.pages[0] if ctx.pages else ctx.new_page())
+            finally:
+                ctx.close()
+    return list(results[base.name].values())
 
 
 def collect(

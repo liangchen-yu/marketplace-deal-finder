@@ -126,16 +126,18 @@ def run(config_path: str, check_browser_start: bool = True) -> int:
     from . import config
 
     if not Path(config_path).exists():
-        r.line(FAIL, f"No settings file at {config_path}", "Run: mpdeals settings")
+        r.line(WARN, f"No settings file at {config_path} yet", "Run: mpdeals  (it creates one)")
     else:
         try:
             cfg = config.load(config_path)
             n = len(cfg.searches)
             r.line(
                 OK,
-                f"{config_path} loads: {n} search{'es' if n != 1 else ''}, "
-                f'mode = "{cfg.browser.mode}"',
+                f"{config_path} loads: area {cfg.area or '(not set)'}, {n} saved "
+                f'search{"es" if n != 1 else ""}, mode = "{cfg.browser.mode}"',
             )
+            if not cfg.area:
+                r.line(WARN, "Your area isn't set yet", "Run: mpdeals  (it asks the first time)")
         except SystemExit as e:
             r.line(FAIL, f"{config_path} has a problem: {e}")
 

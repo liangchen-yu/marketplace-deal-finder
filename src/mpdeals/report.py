@@ -94,15 +94,17 @@ def write_csv(found: list[Scored], path: Path) -> None:
             )
 
 
-def write_html(scored: list[Scored], total: int, threshold: float, path: Path) -> None:
-    """Every listing with a positive score goes in; the page hides those under `threshold`
-    until you drag the slider down."""
-    items = []
+def items(scored: list[Scored], embed_photos: bool = True, everything: bool = False) -> list[dict]:
+    """Every listing with a positive score, as plain data for the report pages.
+    everything=True also keeps the ones with nothing special about them (score 0);
+    wanted ads, sold and pending listings (below 0) are always left out.
+    embed_photos=False leaves saved photos as files (the app serves them itself)."""
+    out = []
     for s in scored:
-        if s.score <= 0:
+        if s.score < 0 or (s.score == 0 and not everything):
             continue
         x = s.listing
-        items.append(
+        out.append(
             {
                 "score": s.score,
                 "price": x.price,
@@ -112,7 +114,8 @@ def write_html(scored: list[Scored], total: int, threshold: float, path: Path) -
                 "location": x.location,
                 "search": x.search,
                 "url": x.url,
-                "image": picture(x),
+                "image": picture(x) if embed_photos else x.image,
+                "has_photo_file": bool(x.image_file) and Path(x.image_file).exists(),
                 "reasons": s.reasons,
                 "is_new": s.is_new,
                 "first_seen": s.first_seen,
@@ -122,10 +125,24 @@ def write_html(scored: list[Scored], total: int, threshold: float, path: Path) -
                 "id": x.id,
             }
         )
-    n_finds = sum(1 for i in items if i["score"] >= threshold)
+    return out
+
+
+def write_json(scored: list[Scored], total: int, threshold: float, path: Path, **meta) -> None:
+    """The search box's results, for the app page: every listing it found, best first."""
+    found = items(sorted(scored, key=lambda s: -s.score), embed_photos=False, everything=True)
+    data = {**meta, "threshold": threshold, "total": total, "items": found}
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def write_html(scored: list[Scored], total: int, threshold: float, path: Path) -> None:
+    """Every listing with a positive score goes in; the page hides those under `threshold`
+    until you drag the slider down."""
+    found = items(scored)
+    n_finds = sum(1 for i in found if i["score"] >= threshold)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     # "</" can't appear inside a <script> block, so escape it.
-    data = json.dumps({"threshold": threshold, "items": items}).replace("</", "<\\/")
+    data = json.dumps({"threshold": threshold, "items": found}).replace("</", "<\\/")
     template = resources.files("mpdeals").joinpath("templates/report.html").read_text("utf-8")
     page = (
         template.replace("__STAMP__", stamp)

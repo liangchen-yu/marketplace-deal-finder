@@ -1,29 +1,16 @@
-"""Change your settings in a page in your browser instead of editing config.toml.
+"""Your settings as the app's settings page shows them, and back to config.toml.
 
-`mpdeals settings` starts a small web server that only your own computer can reach
-(127.0.0.1) and opens a page with your searches, area, prices and the other
-settings. Saving checks everything with the same rules `mpdeals scan` uses, keeps
-your previous file as config.toml.bak, and writes a new config.toml. The page can
-also start a scan, open the latest report, and show the Marketplace page each
-search will load, so you can check the area and filters on Facebook yourself.
+The page (`mpdeals settings`, or Settings in the app) sends its settings as JSON.
+Saving checks everything with the same rules `mpdeals scan` uses, keeps your
+previous file as config.toml.bak, and writes a new config.toml with short comments.
 """
 
 from __future__ import annotations
 
 import json
-import os
-import secrets
 import shutil
-import subprocess
-import sys
-import threading
-import time
-import webbrowser
-from collections import deque
 from dataclasses import MISSING, asdict, fields
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib import resources
 from pathlib import Path
 
 from . import config
@@ -31,7 +18,6 @@ from .config import BrowserConfig, Config, Search
 from .photos import PhotoConfig
 from .reference import ManualReference
 
-DEFAULT_PORT = 8766
 EBAY_DEFAULTS = {
     "enabled": False,
     "client_id": "",
@@ -59,9 +45,11 @@ SEARCH_ORDER = [
 BROWSER_NOTES = {
     "mode": '"logged_out" (no account) or "logged_in" (run `mpdeals login` once)',
     "channel": '"" = Playwright\'s browser, "chrome" or "msedge" = the one you installed',
-    "headless": "true hides the browser window while it scans",
+    "headless": "true hides the browser window while it looks",
     "delay_seconds": "random pause between pages, in seconds",
-    "max_pages_per_run": "safety cap: price bands x categories add up fast",
+    "max_pages_per_run": "saved searches: safety cap, price bands x categories add up fast",
+    "pages_per_find": "search box: Marketplace pages per search",
+    "max_pages_per_hour": "search box: most pages an hour, across all searches",
     "cookie_banner": '"decline" optional cookies, or "leave" the dialog alone',
 }
 
@@ -74,6 +62,7 @@ def to_dict(cfg: Config) -> dict:
     browser = asdict(cfg.browser)
     browser["delay_seconds"] = list(cfg.browser.delay_seconds)
     return {
+        "area": cfg.area,
         "report_threshold": cfg.report_threshold,
         "data_dir": cfg.data_dir,
         "browser": browser,
@@ -161,6 +150,7 @@ def to_toml(data: dict) -> str:
     if not isinstance(data, dict):
         raise ValueError("Expected the settings as a JSON object")
     unknown = set(data) - {
+        "area",
         "report_threshold",
         "data_dir",
         "browser",
@@ -172,14 +162,18 @@ def to_toml(data: dict) -> str:
     if unknown:
         raise ValueError(f"unknown section(s) {', '.join(sorted(unknown))}")
     out = [
-        f"# mpdeals settings, saved by `mpdeals settings` on {datetime.now():%Y-%m-%d %H:%M}.",
-        "# Change them there (it opens a page in your browser) or edit this file by hand.",
+        f"# mpdeals settings, saved by the mpdeals app on {datetime.now():%Y-%m-%d %H:%M}.",
+        "# Change them in the app (run `mpdeals`, then Settings) or edit this file by hand.",
         "# The previous version is kept next to it as config.toml.bak.",
+        "",
     ]
+    try:
+        area = config.clean_area(_convert("str", data.get("area"), "area"))
+    except ValueError as e:
+        raise ValueError(f"Your area: {e}") from None
+    out.append(_line("area", area, "your Marketplace area: the word after /marketplace/"))
     threshold = _convert("float | None", data.get("report_threshold"), "report_threshold")
     data_dir = _convert("str", data.get("data_dir"), "data_dir")
-    if threshold is not None or (data_dir and data_dir != Config.data_dir):
-        out.append("")
     if threshold is not None:
         out.append(_line("report_threshold", threshold, "minimum score to count as a find"))
     if data_dir and data_dir != Config.data_dir:
@@ -195,8 +189,8 @@ def to_toml(data: dict) -> str:
         raise ValueError("searches: expected a list")
     out += [
         "",
-        "# Your searches. location is the word or number after /marketplace/ in the",
-        "# Marketplace URL when you pick your area, e.g. dublin.",
+        "# Saved searches, for scanning on a schedule (`mpdeals scan`). location is the",
+        "# word or number after /marketplace/ in the Marketplace URL, e.g. dublin.",
     ]
     search_fields = {f.name: f for f in fields(Search)}
     for i, raw in enumerate(searches):
@@ -278,198 +272,3 @@ def preview(searches: list) -> list[dict]:
         except ValueError as e:
             out.append({"pages": [], "error": str(e)})
     return out
-
-
-# ------------------------------------------------------------------ scanning
-
-
-class ScanRunner:
-    """Runs `mpdeals scan` in its own process and keeps what it prints."""
-
-    def __init__(self, command: list[str]):
-        self.command = command
-        self.lines: deque[str] = deque(maxlen=500)
-        self.proc: subprocess.Popen | None = None
-        self.code: int | None = None
-        self.started: float | None = None
-        self.lock = threading.Lock()
-        self.lines_lock = threading.Lock()
-
-    def running(self) -> bool:
-        return self.proc is not None and self.code is None
-
-    def start(self) -> str:
-        with self.lock:
-            if self.running():
-                return "A scan is already running."
-            with self.lines_lock:
-                self.lines.clear()
-            self.code, self.started = None, time.time()
-            env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
-            self.proc = subprocess.Popen(
-                self.command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                env=env,
-            )
-            threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
-            return ""
-
-    def _read(self, proc: subprocess.Popen) -> None:
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            for part in line.rstrip("\n").split("\r"):  # progress lines use \r
-                if part.strip():
-                    with self.lines_lock:
-                        self.lines.append(part)
-        self.code = proc.wait()
-
-    def status(self) -> dict:
-        with self.lines_lock:
-            lines = list(self.lines)
-        return {"running": self.running(), "code": self.code, "lines": lines}
-
-
-# -------------------------------------------------------------------- server
-
-
-class _Server(ThreadingHTTPServer):
-    # On Windows, "reuse address" would let a second copy of this page quietly share
-    # the port with the first; without it, the second one gets a clear "port busy".
-    allow_reuse_address = sys.platform != "win32"
-
-
-def make_server(config_path: Path, out_dir: Path, port: int = DEFAULT_PORT, runner=None):
-    """(server, url). Nothing outside this computer can reach it, and other websites
-    open in your browser can't use it: every request must carry this page's token."""
-    token = secrets.token_urlsafe(18)
-    template = resources.files("mpdeals").joinpath("templates/settings.html").read_text("utf-8")
-    page = template.replace("__TOKEN__", token)
-    runner = runner or ScanRunner(
-        [
-            sys.executable,
-            "-m",
-            "mpdeals",
-            "scan",
-            "--no-open",
-            "-c",
-            str(config_path.resolve()),
-            "-o",
-            str(out_dir.resolve()),
-        ]
-    )
-    lock = threading.Lock()
-
-    def current() -> dict:
-        """The settings in the file, or the example ones if the file has a problem."""
-        try:
-            return {"config": to_dict(config.load(config_path)), "problem": ""}
-        except SystemExit as e:
-            example = resources.files("mpdeals").joinpath("config.example.toml")
-            cfg = config.parse(example.read_text("utf-8"), "example")
-            return {"config": to_dict(cfg), "problem": str(e)}
-
-    def meta() -> dict:
-        return {
-            "config_path": str(config_path.resolve()),
-            "reports": str(out_dir.resolve()),
-            "default_labels": PhotoConfig().labels,
-            "search_defaults": asdict(Search(name="")),
-        }
-
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):  # keep the terminal quiet
-            pass
-
-        def _send(self, code: int, body: bytes, ctype: str = "application/json") -> None:
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _json(self, data: dict, code: int = 200) -> None:
-            self._send(code, json.dumps(data).encode())
-
-        def _allowed(self, need_token: bool) -> bool:
-            # The Host check stops other websites reaching this server through a DNS
-            # trick; the token stops them sending it requests from your browser.
-            port_ = self.server.server_address[1]
-            host_ok = self.headers.get("Host", "") in (f"127.0.0.1:{port_}", f"localhost:{port_}")
-            token_ok = secrets.compare_digest(self.headers.get("X-Mpdeals-Token", ""), token)
-            if host_ok and (token_ok or not need_token):
-                return True
-            self._send(403, b"forbidden", "text/plain")
-            return False
-
-        def do_GET(self):
-            if self.path == "/":
-                if self._allowed(need_token=False):
-                    self._send(200, page.encode(), "text/html; charset=utf-8")
-                return
-            if not self._allowed(need_token=True):
-                return
-            if self.path == "/api/config":
-                with lock:
-                    return self._json({**current(), "meta": meta()})
-            if self.path == "/api/scan":
-                return self._json(runner.status())
-            self._send(404, b"not found", "text/plain")
-
-        def do_POST(self):
-            if not self._allowed(need_token=True):
-                return
-            try:
-                n = int(self.headers.get("Content-Length", 0))
-                body = json.loads(self.rfile.read(n) or b"{}") if n < 1_000_000 else None
-            except ValueError:
-                body = None
-            if not isinstance(body, dict):
-                return self._json({"error": "Bad request"}, 400)
-            if self.path == "/api/save":
-                try:
-                    with lock:
-                        cfg = save(config_path, body.get("config"))
-                except ValueError as e:
-                    return self._json({"error": str(e)}, 400)
-                return self._json({"config": to_dict(cfg), "saved": f"{datetime.now():%H:%M}"})
-            if self.path == "/api/preview":
-                return self._json({"searches": preview(body.get("searches"))})
-            if self.path == "/api/scan":
-                problem = runner.start()
-                return self._json({"error": problem} if problem else runner.status())
-            if self.path == "/api/open-report":
-                latest = out_dir / "latest.html"
-                if not latest.exists():
-                    return self._json({"error": "No report yet. Run a scan first."}, 404)
-                webbrowser.open(latest.resolve().as_uri())
-                return self._json({"opened": str(latest)})
-            self._send(404, b"not found", "text/plain")
-
-    try:
-        server = _Server(("127.0.0.1", port), Handler)
-    except OSError as e:
-        raise SystemExit(
-            f"Port {port} is busy ({e.strerror}). Is the settings page already open "
-            f"in another window? Or use another port: mpdeals settings --port {port + 1}"
-        ) from None
-    return server, f"http://127.0.0.1:{server.server_address[1]}/"
-
-
-def serve(config_path: Path, out_dir: Path, port: int = DEFAULT_PORT, open_browser=True):
-    server, url = make_server(config_path, out_dir, port)
-    print(f"Settings page: {url}")
-    print("Keep this window open while you use it; press Ctrl+C here when you're done.")
-    if open_browser:
-        webbrowser.open(url)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nClosed the settings page.")
-    finally:
-        server.server_close()

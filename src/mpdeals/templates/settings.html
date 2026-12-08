@@ -21,6 +21,7 @@ header { padding: 22px 24px 6px; max-width: 1000px; margin: 0 auto; }
 h1 { font-size: 22px; margin: 0 0 2px; }
 h2 { font-size: 18px; margin: 0; }
 h3 { font-size: 16px; margin: 0; }
+a { color: var(--accent); }
 code { font: 13px ui-monospace, Consolas, monospace; background: var(--line); padding: 1px 5px;
        border-radius: 4px; overflow-wrap: anywhere; }
 .muted, small { color: var(--muted); }
@@ -83,29 +84,28 @@ td:last-child { width: 1%; white-space: nowrap; }
                align-items: center; }
 #status { flex: 1; min-width: 200px; font-size: 14px; }
 #status.warn { color: var(--warn); } #status.ok { color: var(--accent); }
-#scanbox { max-width: 952px; margin: 12px auto 0; }
-#scanbox pre { background: #111; color: #ddd; border-radius: 10px; padding: 12px 14px; max-height: 340px;
-               overflow: auto; font: 12.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap;
-               margin: 8px 0 0; }
+.back { display: inline-block; margin-bottom: 10px; color: var(--accent); text-decoration: none; font-size: 15px; }
+details.advanced > summary { list-style: none; background: var(--card); border: 1px solid var(--line);
+  border-radius: 14px; padding: 14px 20px; font-size: 16px; color: var(--text); font-weight: 600; margin: 0; }
+details.advanced > summary::-webkit-details-marker { display: none; }
+details.advanced > summary::before { content: "▸ "; color: var(--muted); }
+details.advanced[open] > summary::before { content: "▾ "; }
+details.advanced > summary small { font-weight: 400; display: block; margin-left: 18px; }
+details.advanced[open] > section { margin-top: 18px; }
 </style>
 </head>
 <body>
 <header>
+  <a class="back" href="/">← Back to search</a>
   <h1>Settings</h1>
   <p class="muted">Saved to <code id="path">config.toml</code>. Your previous version is kept as
     config.toml.bak each time you save.</p>
 </header>
 <div id="problem" class="banner warn" role="alert" hidden></div>
-<section id="scanbox" aria-labelledby="h-scan" hidden>
-  <h2 id="h-scan">Scan</h2>
-  <pre id="log" aria-label="Scan output"></pre>
-</section>
 <main id="form"><section><p class="muted">Loading your settings…</p></section></main>
 <div class="savebar">
   <div class="in">
     <span id="status" role="status" aria-live="polite"></span>
-    <button type="button" id="open-report">Open latest report</button>
-    <button type="button" id="scan">Save and scan now</button>
     <button type="button" id="save" class="primary">Save</button>
   </div>
 </div>
@@ -130,7 +130,7 @@ async function api(path, body) {
     const res = await fetch(path, opts);
     try { return await res.json(); } catch (e) { return { error: `mpdeals answered ${res.status}.` }; }
   } catch (e) {
-    return { error: "Can't reach mpdeals. Is the window where you ran `mpdeals settings` still open?" };
+    return { error: "Can't reach mpdeals. Is the window where you ran it still open? Run mpdeals again if not." };
   }
 }
 function status(text, kind = "") { $("status").textContent = text; $("status").className = kind; }
@@ -145,6 +145,7 @@ function set(path, v) {
 function parse(el) {
   const kind = el.dataset.kind, raw = el.value.trim();
   if (kind === "bool") return [el.checked, false];
+  if (kind === "notbool") return [!el.checked, false];
   if (kind === "str") return [el.value, false];
   if (kind === "num" || kind === "int" || kind === "num?" || kind === "int?") {
     if (raw === "") return [null, !kind.endsWith("?")];
@@ -188,9 +189,9 @@ function field(path, kind, label, o = {}) {
     + `${o.help ? `<small>${o.help}</small>` : ""}</div>`;
 }
 function check(path, label, help = "", o = {}) {
-  const id = "f" + (++uid);
+  const id = "f" + (++uid), on = o.invert ? !get(path) : get(path);
   return `<label class="check${o.wide ? " wide" : ""}" for="${id}"><input type="checkbox" id="${id}" data-path="${esc(path)}"`
-    + ` data-kind="bool"${o.rerender ? " data-rerender" : ""}${get(path) ? " checked" : ""}>`
+    + ` data-kind="${o.invert ? "notbool" : "bool"}"${o.rerender ? " data-rerender" : ""}${on ? " checked" : ""}>`
     + `<span><b>${esc(label)}</b>${help ? `<small>${help}</small>` : ""}</span></label>`;
 }
 function radio(path, value, label, help) {
@@ -260,35 +261,31 @@ function pagesHtml(i) {
 }
 function searchesSection() {
   return `<section aria-labelledby="h-searches">
-    <div class="sec-head"><h2 id="h-searches">Your searches</h2><span class="muted" id="pages-total"></span></div>
-    <p class="help">Each search is a Marketplace page (or a few) that every scan reads, slowly, one at a time.</p>
+    <div class="sec-head"><h2 id="h-searches">Saved searches</h2><span class="muted" id="pages-total"></span></div>
+    <p class="help">Optional. You don't need these for the search box. They're for scanning on a schedule
+      (<code>mpdeals scan</code>, <code>mpdeals watch</code>), with more filters. Each one is a Marketplace page
+      (or a few) that every scan reads, slowly, one at a time.</p>
     ${C.searches.map(searchCard).join("")}
-    <button type="button" data-act="add-search">+ Add a search</button>
+    <button type="button" data-act="add-search">+ Add a saved search</button>
   </section>`;
 }
 function browserSection() {
   const b = "browser", loggedIn = C.browser.mode === "logged_in";
-  return `<section aria-labelledby="h-browser"><h2 id="h-browser">How it scans</h2>
-    <p class="help">It opens a normal browser window and reads what's on screen, with pauses, never several pages at once.</p>
-    <div class="radios" role="radiogroup" aria-label="Facebook account">
-      ${radio(`${b}.mode`, "logged_out", "No Facebook account (recommended)",
-        "Reads the first screen of each search that Facebook shows visitors. It never gets around a login request.")}
-      ${radio(`${b}.mode`, "logged_in", "My own Facebook account",
-        "Sees more by scrolling, but your account carries the risk. Run <code>mpdeals login</code> once in PowerShell first.")}
-    </div>
+  return `<section aria-labelledby="h-browser"><h2 id="h-browser">More about how it looks</h2>
+    <p class="help">It uses a normal browser and reads what's on screen, with pauses, never several pages at once.</p>
     <div class="grid">
       ${field(`${b}.channel`, "str", "Browser", { options: [["", "Built-in Chromium"], ["chrome", "Google Chrome"], ["msedge", "Microsoft Edge"]],
         help: "Chrome or Edge: the one already installed on this computer." })}
       ${field(`${b}.cookie_banner`, "str", "Cookie pop-up", { options: [["decline", "Decline optional cookies"], ["leave", "Leave it alone"]] })}
-      ${field(`${b}.min_minutes_between_runs`, "int", "Wait between scans (minutes)", { help: "Scans closer together than this are refused." })}
-      ${field(`${b}.max_pages_per_run`, "int", "Most pages per scan", { help: "A safety cap: price bands × categories add up quickly." })}
+      ${field(`${b}.max_pages_per_hour`, "int", "Most pages an hour (search box)", { help: "Across all your searches. Goes easy on Facebook." })}
+      ${field(`${b}.min_minutes_between_runs`, "int", "Wait between saved-search scans (minutes)", { help: "Scans closer together than this are refused." })}
+      ${field(`${b}.max_pages_per_run`, "int", "Most pages per saved-search scan", { help: "A safety cap: price bands × categories add up quickly." })}
       <div class="field"><span>Pause between pages (seconds)</span><div class="pair">
         ${control(`${b}.delay_seconds.0`, "num", { aria: "Shortest pause in seconds" })[1]}<span>to</span>${control(`${b}.delay_seconds.1`, "num", { aria: "Longest pause in seconds" })[1]}</div>
         <small>A random pause in this range.</small></div>
     </div>
     <div class="grid">
-      ${check(`${b}.headless`, "Hide the browser window", "Leave this off to watch it work.")}
-      ${check(`${b}.save_images`, "Keep listing photos", "Facebook's photo links expire. Kept photos keep old reports complete and are needed for photo tagging.")}
+      ${check(`${b}.save_images`, "Keep listing photos", "Facebook's photo links expire. Kept photos keep old results complete and are needed for photo tagging.")}
     </div>
     <details data-key="adv-browser"><summary>More options</summary><div class="grid">
       ${field(`${b}.max_listings_per_search`, "int", "Most listings per search")}
@@ -350,11 +347,38 @@ function reportSection() {
   </section>`;
 }
 
+function areaSection() {
+  return `<section aria-labelledby="h-area"><h2 id="h-area">Your area</h2>
+    <div class="grid" style="margin-top:12px">
+      ${field("area", "str", "Marketplace area", { placeholder: "e.g. cork",
+        help: 'The word after /marketplace/ in the address when you pick your location on <a href="https://www.facebook.com/marketplace/" target="_blank" rel="noopener noreferrer">Marketplace</a>, like cork. You can paste the whole address.' })}
+    </div>
+  </section>`;
+}
+function searchingSection() {
+  const b = "browser";
+  return `<section aria-labelledby="h-searching"><h2 id="h-searching">Searching</h2>
+    <div class="grid" style="margin-top:12px">
+      ${field(`${b}.pages_per_find`, "int", "Pages per search", { options: [[1, "1: quickest"], [3, "3"], [5, "5 (recommended)"], [8, "8"], [10, "10: finds the most"]],
+        help: "Each is one Marketplace page: the newest listings, the free ones, then price ranges. More pages find more, but take longer." })}
+    </div>
+    ${check(`${b}.headless`, "Show the browser window while it looks", "Facebook asks visitors to log in in that window: you don't need to. Turn this off to look without a window. If searches then come back empty, turn it on again.", { invert: true })}
+    <div class="radios" role="radiogroup" aria-label="Facebook account" style="margin-top:14px">
+      ${radio(`${b}.mode`, "logged_out", "No Facebook account (recommended)",
+        "Reads the first screen of listings that Facebook shows visitors. It never gets around a login request.")}
+      ${radio(`${b}.mode`, "logged_in", "My own Facebook account",
+        "Sees more by scrolling, but your account carries the risk. Run <code>mpdeals login</code> once in PowerShell first.")}
+    </div>
+  </section>`;
+}
+
 // ------------------------------------------------------------------- render
 function render() {
   const focused = document.activeElement?.dataset?.path;
   const open = new Set([...document.querySelectorAll("details[open]")].map((d) => d.dataset.key));
-  $("form").innerHTML = searchesSection() + browserSection() + pricesSection() + photosSection() + reportSection();
+  $("form").innerHTML = areaSection() + searchingSection()
+    + `<details class="advanced" data-key="advanced"><summary>Advanced<small class="muted">Saved searches for scheduled scans, new prices and eBay, photo recognition, storage</small></summary>`
+    + searchesSection() + browserSection() + pricesSection() + photosSection() + reportSection() + "</details>";
   for (const d of document.querySelectorAll("details[data-key]")) if (open.has(d.dataset.key)) d.open = true;
   if (focused) document.querySelector(`[data-path="${CSS.escape(focused)}"]`)?.focus();
   showPreviews();
@@ -420,11 +444,10 @@ document.addEventListener("click", (e) => {
   const i = +b.dataset.i, act = b.dataset.act;
   if (act === "add-search") {
     const last = C.searches[C.searches.length - 1];
-    C.searches.push({ ...META.search_defaults, name: `Search ${C.searches.length + 1}`, location: last ? last.location : "dublin" });
+    C.searches.push({ ...META.search_defaults, name: `Search ${C.searches.length + 1}`, location: last ? last.location : (C.area || "dublin") });
   } else if (act === "dup-search") {
     C.searches.splice(i + 1, 0, { ...structuredClone(C.searches[i]), name: `${C.searches[i].name} (copy)` });
   } else if (act === "remove-search") {
-    if (C.searches.length === 1) { status("Keep at least one search.", "warn"); return; }
     if (!confirm(`Remove the search "${C.searches[i].name}"?`)) return;
     C.searches.splice(i, 1);
   } else if (act === "add-ref") {
@@ -456,37 +479,7 @@ async function save() {
   status(`Saved at ${r.saved}.`, "ok");
   return true;
 }
-async function scan() {
-  if (dirty && !(await save())) return;
-  const r = await api("/api/scan", {});
-  if (r.error) { status(r.error, "warn"); return; }
-  status("Scanning… a browser window may open. You can keep editing; changes apply to the next scan.");
-  showScan(r);
-  $("scanbox").scrollIntoView({ behavior: "smooth", block: "start" });
-  setTimeout(poll, 1500);
-}
-function showScan(r) {
-  $("scanbox").hidden = false;
-  const log = $("log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
-  log.textContent = r.lines.join("\n") || "Starting…";
-  if (atEnd) log.scrollTop = log.scrollHeight;
-  $("scan").disabled = r.running;
-  $("scan").textContent = r.running ? "Scanning…" : "Save and scan now";
-}
-async function poll() {
-  const r = await api("/api/scan");
-  if (r.error) { status(r.error, "warn"); return; }
-  showScan(r);
-  if (r.running) { setTimeout(poll, 1500); return; }
-  if (r.code === 0) status("Scan finished. Open the latest report to see the finds.", "ok");
-  else if (r.code !== null) status("The scan stopped with a problem: see the output above.", "warn");
-}
 $("save").addEventListener("click", save);
-$("scan").addEventListener("click", scan);
-$("open-report").addEventListener("click", async () => {
-  const r = await api("/api/open-report", {});
-  status(r.error || "Opened the latest report in your browser.", r.error ? "warn" : "ok");
-});
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
 });
@@ -499,12 +492,10 @@ window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault()
   $("path").textContent = META.config_path;
   if (r.problem) {
     $("problem").hidden = false;
-    $("problem").textContent = `Your settings file has a problem, so this page starts from the example settings. Saving replaces the file (the old one is kept as config.toml.bak). The problem: ${r.problem}`;
+    $("problem").textContent = `Your settings file has a problem, so this page starts from the default settings. Saving replaces the file (the old one is kept as config.toml.bak). The problem: ${r.problem}`;
   }
   render();
   status("All changes saved.", "ok");
-  const s = await api("/api/scan");
-  if (s.running || s.lines?.length) { showScan(s); if (s.running) setTimeout(poll, 1500); }
 })();
 </script>
 </body>

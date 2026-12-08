@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -40,6 +41,8 @@ class BrowserConfig:
     save_images: bool = True  # keep listing photos so old reports still show them
     page_timeout_seconds: int = 20
     max_pages_per_run: int = 30  # cap on page loads per scan (slices add up fast)
+    pages_per_find: int = 5  # `mpdeals find`/the search box: newest, free, then price slices
+    max_pages_per_hour: int = 60  # search box: a gentle limit across all your searches
     cookie_banner: str = "decline"  # EU cookie dialog: "decline" optional cookies, or "leave" it
 
 
@@ -52,12 +55,34 @@ class Config:
     photos: object = None  # photos.PhotoConfig
     data_dir: str = "~/.mpdeals/data"
     report_threshold: float | None = None
+    area: str = ""  # your Marketplace area for the search box, e.g. "cork"
 
     @property
     def data_path(self) -> Path:
         p = Path(self.data_dir).expanduser()
         p.mkdir(parents=True, exist_ok=True)
         return p
+
+
+_AREA = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+# Words after /marketplace/ that are pages, not areas.
+_NOT_AREAS = {"item", "category", "search", "you", "inbox", "create", "saved", "notifications"}
+
+
+def clean_area(text) -> str:
+    """Your Marketplace area as it appears in the address, e.g. "cork" or a long number.
+    Also takes a whole Marketplace address pasted in. Raises ValueError, plainly worded."""
+    area = str(text or "").strip()
+    m = re.search(r"/marketplace/([^/?#]+)", area)
+    if m:
+        area = m.group(1)
+    area = area.strip().strip("/").lower()
+    if area and (area in _NOT_AREAS or not _AREA.match(area)):
+        raise ValueError(
+            f'"{str(text).strip()}" isn\'t a Marketplace area. Pick your area on Marketplace, '
+            "then use the word after /marketplace/ in the address, like cork."
+        )
+    return area
 
 
 def _build(cls, data: dict, where: str):
@@ -74,9 +99,7 @@ def _build(cls, data: dict, where: str):
 def load(path: str | Path) -> Config:
     path = Path(path)
     if not path.exists():
-        raise SystemExit(
-            f"No config at {path}. Run `mpdeals settings` (or `mpdeals init`) to create one."
-        )
+        raise SystemExit(f"No config at {path}. Run `mpdeals` (or `mpdeals init`) to create one.")
     return parse(path.read_text(encoding="utf-8-sig"), path)  # -sig: Notepad may add a BOM
 
 
@@ -106,8 +129,6 @@ def parse(text: str, path: str | Path = "config.toml") -> Config:
         _build(Search, s, f"{path} [[search]] #{i + 1}")
         for i, s in enumerate(raw.get("search", []))
     ]
-    if not searches:
-        raise SystemExit(f"{path}: add at least one [[search]] block")
     names = [s.name for s in searches]
     if len(set(names)) != len(names):
         raise SystemExit(f"{path}: each [[search]] needs a different name")
@@ -133,6 +154,10 @@ def parse(text: str, path: str | Path = "config.toml") -> Config:
         _build(ManualReference, r, f"{path} [[reference]] #{i + 1}")
         for i, r in enumerate(raw.get("reference", []))
     ]
+    try:
+        area = clean_area(raw.get("area", ""))
+    except ValueError as e:
+        raise SystemExit(f"{path}: area: {e}") from None
     return Config(
         searches=searches,
         references=references,
@@ -141,4 +166,5 @@ def parse(text: str, path: str | Path = "config.toml") -> Config:
         browser=_build(BrowserConfig, b, f"{path} [browser]"),
         data_dir=raw.get("data_dir", "~/.mpdeals/data"),
         report_threshold=raw.get("report_threshold"),
+        area=area,
     )

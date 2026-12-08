@@ -4,10 +4,9 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Run your saved Facebook Marketplace searches for your area and get a short,
-clickable list of listings worth checking by hand: **free items, big price
-cuts, prices far under similar listings, and prices far under what the thing
-costs new.**
+Type what you're looking for, like **microphone**, and get the listings in your
+area worth checking by hand: **free items, big price cuts, prices far under
+similar listings, and prices far under what the thing costs new.**
 
 ![Example report from the bundled sample data](docs/report.png)
 
@@ -50,13 +49,15 @@ python -m playwright install chromium
 mpdeals doctor
 ```
 
-Then, on any system:
+Then, on any system, just run:
 
 ```
-mpdeals demo        # a report from made-up sample data, no Facebook needed
-mpdeals settings    # set your area and searches in a page in your browser
-mpdeals scan        # run your searches and open the report
+mpdeals
 ```
+
+It opens in your browser. The first time, it asks for your area once. Then type
+what you want and press **Find deals**. `mpdeals demo` shows a report from made-up
+sample data, with no Facebook needed.
 
 `mpdeals doctor` checks everything (Python, browser, settings, optional extras)
 and prints the exact command to fix anything missing. No Facebook account is
@@ -66,19 +67,45 @@ needed by default. Already have Chrome or Edge? Set `channel = "chrome"` (or
 Each new terminal: `cd` into the folder and activate again
 (`.\.venv\Scripts\Activate.ps1` or `source .venv/bin/activate`) before using `mpdeals`.
 
-## Changing your settings
+## Searching
 
-`mpdeals settings` opens a page in your browser where you can change everything:
-your searches (area, search words, category, prices, price bands), how it scans,
-new prices to compare with, photo tagging, and the report. It checks your changes
-before saving and tells you what to fix. Each search shows the Marketplace pages it
-will load, so you can open them and check the area and filters on Facebook yourself.
-"Save and scan now" runs a scan from the page, and "Open latest report" opens the result.
+Type a word or two and press **Find deals**. You can also write:
 
-The page only works on your own computer (it's served from 127.0.0.1) and stops
-when you press Ctrl+C in the window where you started it. It saves to `config.toml`
-and keeps the previous version as `config.toml.bak`. You can still edit
-`config.toml` by hand if you prefer: `mpdeals init` creates a commented one.
+- `free sofa`: only free listings
+- `bike under 100`: nothing over €100
+
+It looks at 5 Marketplace pages for those words, one at a time with pauses: the
+newest listings, the free ones, then price ranges worked out from the prices it
+saw (say €1 to €35, €35 to €80 and €80 up). Without an account, Facebook shows only
+the first screen of each page, so narrow price ranges show far more listings than
+one page does. That takes about a minute. Then you see the **good deals** first,
+with **Everything** a click away, sorted by best deal or lowest price.
+
+A browser window opens while it looks. Facebook asks visitors to log in there: you
+don't need to, so leave it alone. mpdeals reads the listings Facebook already shows
+and closes the window by itself. It never logs in for you or gets around that
+message. If the window bothers you, click "Don't show this window next time" (or
+turn it off in Settings). If searches then come back empty, turn it back on.
+
+Searching the same words again within 10 minutes shows the same results instead of
+asking Facebook again ("Look again now" asks anyway), recent searches are one click
+away, and it stops at 60 Marketplace pages an hour to go easy on Facebook.
+
+In a terminal, `mpdeals find microphone` does the same and opens the results.
+
+## Settings
+
+**Settings** (top right in the app, or `mpdeals settings`) has the few things most
+people change: your area, how many pages each search looks at, whether you see the
+browser window, and whether to use a Facebook account. Everything else is under
+**Advanced**: saved searches for scanning on a schedule, new prices to compare with
+and eBay, photo recognition, and storage. The page checks your changes before
+saving and tells you what to fix.
+
+The app only works on your own computer (it's served from 127.0.0.1) and stops when
+you press Ctrl+C in the window where you started it. Settings are saved to
+`config.toml`, and the previous version is kept as `config.toml.bak`. You can still
+edit `config.toml` by hand if you prefer: `mpdeals init` creates a commented one.
 
 ## Logged out or logged in
 
@@ -90,8 +117,9 @@ and keeps the previous version as `config.toml.bak`. You can still edit
 | Risk | No account at risk; Facebook may still block visitors from time to time | Your account could be rate limited or restricted |
 
 Logged out, the tool reads only what Facebook shows before its login wall.
-It never closes, hides or works around that wall. To see more, add narrower
-slices or run it more often:
+It never closes, hides or works around that wall. The search box splits each search
+into price ranges by itself. Saved searches (Settings > Advanced) let you set the
+slices yourself:
 
 ```toml
 [[search]]
@@ -207,7 +235,9 @@ own model.
 
 ## The report
 
-Each scan writes `reports/finds-<time>.html` and a `.csv`, and also copies the page
+Search box results open in the app, and are also saved as
+`reports/find-<area>-<words>.html` and `.json`. Saved-search scans write a report:
+each scan writes `reports/finds-<time>.html` and a `.csv`, and also copies the page
 to `reports/latest.html`: bookmark that one. `mpdeals open` opens it again.
 
 In the page you can filter by search, what the photo shows, minimum score, free
@@ -228,7 +258,8 @@ mpdeals rescore ~/.mpdeals/data/snapshot-20261207-180000.json -c config.toml --t
 ## Scan regularly
 
 Good deals go fast, and in logged-out mode each search only reads its first screen,
-so scanning every couple of hours catches more than one long scan.
+so scanning every couple of hours catches more than one long scan. This runs your
+saved searches: add them in the app under Settings > Advanced first.
 
 **While a window is open:**
 
@@ -249,9 +280,11 @@ under `[browser]` there.
 
 Any scan can keep a log: `mpdeals scan --log reports/scan.log`.
 
-## When a scan comes back empty
+## When a search comes back empty
 
-Each page prints a status line, such as `[Bikes Dublin [0-150]] 18 listings, 12 new
+The app says why, and "How it searched" under the results lists each Marketplace
+page it read, with a link to open it on Facebook yourself. Saved-search scans print
+the same in the terminal: each page prints a status line, such as `[Bikes Dublin [0-150]] 18 listings, 12 new
 photos`, or with a reason when it found nothing: `... 0 listings, 0 new photos
 (login_wall: A login wall covers the page and no listings were visible.)`. When a
 page shows nothing, mpdeals saves what the browser saw in
@@ -269,16 +302,18 @@ detected (`.json`). `mpdeals scan --debug` saves them for every page.
 ## Setting your area
 
 Open Marketplace, choose your location, and look at the URL:
-`facebook.com/marketplace/dublin/...` means `location = "dublin"`. Some places
-show a long number instead, so use that. If a filter doesn't seem to apply, set the
-search up by hand on Marketplace and paste the whole URL into `url`.
+`facebook.com/marketplace/dublin/...` means your area is `dublin`. Some places show a
+long number instead, so use that. The app takes either, or the whole address pasted
+in. For saved searches it's their `location`. If a filter doesn't seem to apply, set
+the search up by hand on Marketplace and paste the whole URL into `url`.
 
 ## How it stays gentle
 
 - Needs no account by default. In logged-in mode it uses your own login in a normal
   browser, with no stored password and no hidden APIs.
 - One page at a time, with random 3 to 8 second pauses. It never runs searches in parallel.
-- Caps listings per search, and won't run more than once every 30 minutes.
+- The search box reads 5 pages per search, reuses results for 10 minutes and stops at
+  60 pages an hour. Saved-search scans run at most once every 30 minutes.
 - Only reads what's on screen. It never clicks into listings or messages anyone.
 
 ## Status

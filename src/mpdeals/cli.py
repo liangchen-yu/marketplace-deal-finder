@@ -1,7 +1,9 @@
 """mpdeals: find Facebook Marketplace listings worth checking by hand.
 
+mpdeals                      open the app: type what you want, see the best deals
+mpdeals find microphone      the same in this window ("free sofa", "bike under 100")
+mpdeals settings             open the app's settings page
 mpdeals doctor               check your setup and say what to fix
-mpdeals settings             change your searches and settings in your browser
 mpdeals init                 create config.toml to edit by hand
 mpdeals scan                 run your saved searches and write a report
 mpdeals open                 open the latest report again
@@ -59,8 +61,12 @@ def _score_and_report(
     open_html: bool = False,
     cfg=None,
     open_if_new: bool = False,
+    json_path: Path | None = None,
+    meta: dict | None = None,
 ) -> list:
-    """Parse, tag, score and write the report. Returns the finds."""
+    """Parse, tag, score and write the report. Returns the finds.
+    With json_path (the search box), the results go there and next to it as .html,
+    and latest.html is left to your saved searches."""
     listings = []
     for name, cards in raw.items():
         parsed = parse_cards(cards, search=name)
@@ -98,8 +104,18 @@ def _score_and_report(
     if store:
         store.update(listings)
 
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
+    if json_path is not None:
+        report.write_json(scored, len(listings), t, json_path, **(meta or {}))
+        html_path = json_path.with_suffix(".html")
+        report.write_html(scored, len(listings), t, html_path)
+        print(report.terminal(found, len(listings)))
+        print(f"\nResults: {html_path}")
+        if open_html:
+            webbrowser.open(html_path.resolve().as_uri())
+        return found
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     html_path = out_dir / f"finds-{stamp}.html"
     report.write_html(scored, len(listings), t, html_path)
     report.write_csv(found, out_dir / f"finds-{stamp}.csv")
@@ -122,15 +138,63 @@ def cmd_init(args) -> None:
     print(f"Wrote {dest}. Set your area and searches in it, then run `mpdeals scan`.")
 
 
-def cmd_settings(args) -> None:
-    from . import settings
+def _ensure_config(path: Path) -> None:
+    """First run: a config.toml with the defaults and no saved searches."""
+    if path.exists():
+        return
+    from . import config, settings
+
+    settings.save(path, settings.to_dict(config.parse("", path.name)))
+    print(f"Created {path} for your settings.")
+
+
+def cmd_app(args, start: str = "/") -> None:
+    from . import app
 
     path = Path(args.config)
-    if not path.exists():
-        example = resources.files("mpdeals").joinpath("config.example.toml").read_text("utf-8")
-        path.write_text(example, encoding="utf-8")
-        print(f"Created {path} with example searches: change them on the page.")
-    settings.serve(path, Path(args.out), args.port, not args.no_open)
+    _ensure_config(path)
+    app.serve(path, Path(args.out), args.port, not args.no_open, start=start)
+
+
+def cmd_settings(args) -> None:
+    cmd_app(args, start="/settings")
+
+
+def cmd_find(args) -> None:
+    from . import config, find, settings
+
+    path = Path(args.config)
+    _ensure_config(path)
+    try:
+        cfg = config.load(path)
+        area = config.clean_area(args.area) if args.area else cfg.area
+        if area and not cfg.area:  # remember it, so next time the words are enough
+            cfg = settings.save(path, {**settings.to_dict(cfg), "area": area})
+            print(f"Saved your area ({area}) in {path}.")
+        find.run(
+            cfg,
+            " ".join(args.words),
+            area,
+            Path(args.out),
+            fresh=args.fresh,
+            open_html=not args.no_open,
+        )
+    except ValueError as e:
+        _why(args, str(e))
+        raise SystemExit(str(e)) from None
+    except SystemExit as e:
+        if e.code not in (None, 0):
+            _why(args, e.code if isinstance(e.code, str) else f"exit code {e.code}")
+        raise
+    except Exception as e:
+        _why(args, f"Something went wrong: {e}")
+        raise
+
+
+def _why(args, message: str) -> None:
+    """The app reads why a search failed from --error-file."""
+    if args.error_file:
+        Path(args.error_file).write_text(message, encoding="utf-8")
 
 
 def cmd_login(args) -> None:
@@ -152,6 +216,12 @@ def run_scan(
     from . import browser
     from .store import Store
 
+    if not cfg.searches:
+        raise SystemExit(
+            "You have no saved searches. To look for something, run `mpdeals` and type it "
+            "in the box (or: mpdeals find microphone). Saved searches are for scanning on a "
+            "schedule: add them in the app under Settings > Advanced."
+        )
     searches = [s for s in cfg.searches if not only or s.name in only]
     if not searches:
         names = ", ".join(s.name for s in cfg.searches)
@@ -162,8 +232,13 @@ def run_scan(
     wait = cfg.browser.min_minutes_between_runs * 60
     grace = 60  # a scheduled run may start a few seconds early; don't refuse it for that
     if last and time.time() - last < wait - grace and not force:
-        mins = (wait - (time.time() - last)) / 60
-        raise SystemExit(f"Last scan was recent. Try again in {mins:.0f} min (or --force).")
+        ago = max(1, round((time.time() - last) / 60))
+        left = max(1, round((wait - (time.time() - last)) / 60))
+        raise SystemExit(
+            f"Your saved searches were scanned {ago} min ago. To go easy on Facebook, scans "
+            f"are {cfg.browser.min_minutes_between_runs} min apart: try again in {left} min "
+            "(or add --force)."
+        )
     store.mark_run()
 
     log: list[dict] = []
@@ -539,14 +614,28 @@ def build_parser() -> argparse.ArgumentParser:
         p.set_defaults(fn=fn)
         return p
 
+    for name, help_, fn in (
+        ("app", "open the app: a search box for deals in your area (the default)", cmd_app),
+        ("settings", "open the app's settings page", cmd_settings),
+    ):
+        p = add(name, help_, fn, config=True)
+        p.add_argument("-o", "--out", default="reports", help="results folder (default: reports)")
+        p.add_argument("--port", type=int, default=8766, help="local port (default 8766)")
+        p.add_argument("--no-open", action="store_true", help="don't open the page in a browser")
+    p = add(
+        "find",
+        'look for something in your area and show the best deals ("free sofa", "bike under 100")',
+        cmd_find,
+        config=True,
+    )
+    p.add_argument("words", nargs="+", help="what you're looking for")
+    p.add_argument("--area", help="your Marketplace area, e.g. cork (saved the first time)")
+    p.add_argument("-o", "--out", default="reports", help="results folder (default: reports)")
+    p.add_argument("--fresh", action="store_true", help="look again even if you just did")
+    p.add_argument("--no-open", action="store_true", help="don't open the results in a browser")
+    p.add_argument("--error-file", help=argparse.SUPPRESS)  # how the app learns what went wrong
     p = add("doctor", "check your setup and say what to fix", cmd_doctor, config=True)
     p.add_argument("--no-browser", action="store_true", help="skip the browser start check")
-    p = add(
-        "settings", "change your searches and settings in your browser", cmd_settings, config=True
-    )
-    p.add_argument("-o", "--out", default="reports", help="reports folder (default: reports)")
-    p.add_argument("--port", type=int, default=8766, help="local port (default 8766)")
-    p.add_argument("--no-open", action="store_true", help="don't open the page in a browser")
     p = add("init", "create a config.toml to edit by hand", cmd_init, config=True)
     p.add_argument("--force", action="store_true", help="overwrite an existing file")
     add("login", "logged-in mode only: log in to Facebook once by hand", cmd_login, config=True)
@@ -627,7 +716,8 @@ def main(argv: list[str] | None = None) -> None:
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, ValueError):
             stream.reconfigure(errors="replace")
-    args = build_parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    args = build_parser().parse_args(argv or ["app"])  # just `mpdeals`: open the app
     log_path = getattr(args, "log", None)
     if not log_path:
         try:

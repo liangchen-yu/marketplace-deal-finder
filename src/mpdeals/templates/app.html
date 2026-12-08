@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mpdeals: find deals on Marketplace</title>
+<link rel="icon" href="data:,">
+<style>
+:root { --bg: #f5f5f2; --card: #fff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
+        --accent: #1f6f43; --accent-text: #fff; --soft: #e6f2ea; --warn: #b3261e; --warn-bg: #fbeae9;
+        --note-bg: #fff6e0; --note-line: #e8c66a; --shadow: 0 1px 3px rgba(0,0,0,.08); }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161615; --card: #222220; --text: #ececea; --muted: #9a9a94; --line: #34342f;
+          --accent: #3fa36b; --accent-text: #0d0d0c; --soft: #1d3326; --warn: #f2b8b5; --warn-bg: #3a2120;
+          --note-bg: #332b17; --note-line: #7a6326; --shadow: none; }
+}
+* { box-sizing: border-box; }
+body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0;
+       background: var(--bg); color: var(--text); }
+a { color: var(--accent); }
+.top { display: flex; justify-content: space-between; align-items: center; max-width: 1100px;
+       margin: 0 auto; padding: 14px 24px; }
+.brand { font-weight: 700; font-size: 18px; }
+.top a { text-decoration: none; font-size: 15px; }
+.hero { max-width: 760px; margin: 0 auto; padding: 28px 24px 8px; text-align: center; }
+h1 { font-size: 30px; margin: 0 0 18px; letter-spacing: -0.01em; }
+form.search { display: flex; gap: 10px; }
+form.search input { flex: 1; min-width: 0; font: inherit; font-size: 19px; padding: 14px 18px;
+                    border-radius: 14px; border: 1px solid var(--line); background: var(--card);
+                    color: var(--text); box-shadow: var(--shadow); }
+button { font: inherit; border-radius: 10px; border: 1px solid var(--line); background: var(--card);
+         color: var(--text); padding: 8px 14px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent);
+                 font-weight: 600; font-size: 17px; padding: 0 24px; border-radius: 14px; }
+button.link { border: 0; background: none; color: var(--accent); padding: 0; font-size: inherit;
+              text-decoration: underline; }
+button:disabled { opacity: .55; cursor: default; }
+input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible, summary:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: 2px; }
+.under { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin: 12px 0 0;
+         color: var(--muted); font-size: 15px; }
+.area b { color: var(--text); }
+.area-form { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.area-form input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line);
+                   background: var(--card); color: var(--text); width: 170px; }
+.first { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px;
+         margin: 16px 0 0; text-align: left; box-shadow: var(--shadow); }
+.first h2 { font-size: 18px; margin: 0 0 4px; }
+.first p { margin: 4px 0 10px; color: var(--muted); font-size: 15px; }
+.first .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.first input { font: inherit; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line);
+               background: var(--bg); color: var(--text); flex: 1; min-width: 160px; }
+.recent { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0 0; }
+.recent button { border-radius: 18px; padding: 4px 14px; font-size: 14px; }
+.msg { margin: 10px 0 0; font-size: 15px; } .msg.warn { color: var(--warn); }
+main { max-width: 1100px; margin: 0 auto; padding: 18px 24px 48px; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px;
+         box-shadow: var(--shadow); max-width: 760px; margin: 8px auto 0; }
+.panel h2 { font-size: 18px; margin: 0; }
+.panel .head { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 14px 0 6px; }
+.bar div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+.step { color: var(--muted); font-size: 15px; margin: 0; }
+.note { background: var(--note-bg); border: 1px solid var(--note-line); border-radius: 10px;
+        padding: 10px 14px; margin: 14px 0 0; font-size: 15px; }
+.note p { margin: 0 0 6px; } .note p:last-child { margin: 0; }
+.problem { background: var(--warn-bg); border-color: var(--warn); }
+details { margin: 12px 0 0; } summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+pre { background: #111; color: #ddd; border-radius: 10px; padding: 10px 12px; max-height: 260px;
+      overflow: auto; font: 12.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; margin: 8px 0 0; }
+.summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 6px 0 12px; }
+.summary h2 { font-size: 21px; margin: 0; }
+.summary .when { color: var(--muted); font-size: 15px; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 16px; font-size: 15px; }
+.tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.tabs button { border: 0; border-radius: 0; padding: 7px 14px; background: var(--card); }
+.tabs button[aria-pressed=true] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.tools label { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+.tools select { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line);
+                background: var(--card); color: var(--text); }
+.tools input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.card { background: var(--card); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow);
+        border: 1px solid var(--line); display: flex; flex-direction: column; color: inherit;
+        text-decoration: none; transition: transform .1s; }
+.card:hover { transform: translateY(-2px); }
+.card:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.card.deal { border-color: var(--accent); }
+.img { aspect-ratio: 4 / 3; background: var(--line); position: relative; overflow: hidden; }
+.img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.img .none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted);
+             font-size: 13px; text-align: center; padding: 10px; }
+.img img + .none { display: none; }
+.img.broken img { display: none; } .img.broken .none { display: grid; }
+.flag { position: absolute; left: 8px; top: 8px; background: var(--accent); color: var(--accent-text);
+        border-radius: 6px; padding: 1px 8px; font-size: 12px; font-weight: 700; }
+.body { padding: 10px 12px 12px; }
+.price { font-weight: 700; font-size: 19px; }
+.price s { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 6px; }
+.title { margin: 2px 0; font-weight: 500; overflow-wrap: anywhere; }
+.meta { color: var(--muted); font-size: 13px; }
+.card ul { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; color: var(--muted); }
+.empty { text-align: center; color: var(--muted); padding: 40px 0; }
+.how ol { margin: 6px 0 0; padding-left: 22px; font-size: 14px; }
+footer { max-width: 1100px; margin: 0 auto; padding: 0 24px 28px; color: var(--muted); font-size: 13px; }
+@media (max-width: 560px) {
+  h1 { font-size: 24px; }
+  form.search { flex-direction: column; }
+  button.primary { padding: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="top">
+  <span class="brand">mpdeals</span>
+  <a href="/settings">Settings</a>
+</div>
+
+<section class="hero" aria-labelledby="h1">
+  <h1 id="h1">What are you looking for?</h1>
+  <form class="search" id="form" role="search">
+    <input id="words" type="search" name="words" autocomplete="off" maxlength="200" autofocus
+           placeholder="e.g. microphone" aria-label="What are you looking for?">
+    <button class="primary" id="go" type="submit">Find deals</button>
+  </form>
+  <div class="under">
+    <span class="area" id="area-line"></span>
+    <span>Also works: "free sofa", "bike under 100"</span>
+  </div>
+  <div id="first" class="first" hidden>
+    <h2>First, where are you?</h2>
+    <p>Type the area Marketplace uses for you, like <b>cork</b> or <b>dublin</b>. To be sure, open
+      <a href="https://www.facebook.com/marketplace/" target="_blank" rel="noopener noreferrer">Marketplace</a>,
+      pick your location, and use the word after <code>/marketplace/</code> in the address bar.
+      You can also paste that whole address here. It's saved, so you only do this once.</p>
+    <form class="row" id="first-form">
+      <input id="first-area" aria-label="Your Marketplace area" placeholder="e.g. cork" autocomplete="off">
+      <button type="submit" class="primary" style="font-size:16px;padding:9px 18px">Save</button>
+    </form>
+  </div>
+  <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  <div class="recent" id="recent" aria-label="Recent searches"></div>
+</section>
+
+<main>
+  <section class="panel" id="progress" aria-labelledby="h-progress" hidden>
+    <div class="head">
+      <h2 id="h-progress">Looking…</h2>
+      <button type="button" id="stop">Stop</button>
+    </div>
+    <div class="bar" aria-hidden="true"><div id="bar"></div></div>
+    <p class="step" id="step" aria-live="polite"></p>
+    <div class="note" id="window-note" hidden>
+      <p><b>A browser window opens and shows Facebook. Leave it alone.</b></p>
+      <p>Facebook asks visitors to log in. You don't need to, and mpdeals never logs in or gets
+        around that message: it reads the listings Facebook already shows, then closes the
+        window by itself.</p>
+      <p><button type="button" class="link" id="hide-window">Don't show this window next time</button></p>
+    </div>
+    <details><summary>Details</summary><pre id="log"></pre></details>
+  </section>
+
+  <section class="panel problem" id="error" role="alert" hidden>
+    <h2>That didn't work</h2>
+    <p id="error-text"></p>
+    <details id="error-details" hidden><summary>Details</summary><pre id="error-log"></pre></details>
+  </section>
+
+  <section id="results" aria-labelledby="h-results" hidden>
+    <div class="summary">
+      <h2 id="h-results"></h2>
+      <span class="when" id="when"></span>
+    </div>
+    <div class="tools">
+      <div class="tabs" role="group" aria-label="Show">
+        <button type="button" id="show-deals" aria-pressed="true">Good deals</button>
+        <button type="button" id="show-all" aria-pressed="false">Everything</button>
+      </div>
+      <label>Sort <select id="sort">
+        <option value="score">Best deals first</option>
+        <option value="price">Lowest price first</option>
+      </select></label>
+      <label><input type="checkbox" id="free"> Free only</label>
+    </div>
+    <div class="grid" id="grid"></div>
+    <details class="how" id="how"><summary>How it searched</summary><div id="how-body"></div></details>
+  </section>
+</main>
+<footer>Scores are hints, not verdicts: check the listing yourself and meet sellers safely.
+  mpdeals looks at a few Marketplace pages per search, slowly, and never logs in for you.</footer>
+
+<script>
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const web = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
+const money = (cur, v) => (cur || "€") + Math.round(v).toLocaleString("en-IE");
+let S = null, R = null, view = "deals", polling = null;
+
+async function api(path, body) {
+  const opts = { headers: { "X-Mpdeals-Token": TOKEN } };
+  if (body !== undefined) {
+    opts.method = "POST";
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  try {
+    const res = await fetch(path, opts);
+    try { return await res.json(); } catch (e) { return { error: `mpdeals answered ${res.status}.` }; }
+  } catch (e) {
+    return { error: "Can't reach mpdeals. Is the window where you ran it still open? Run mpdeals again if not." };
+  }
+}
+function say(text, warn = false) { $("msg").textContent = text; $("msg").className = warn ? "msg warn" : "msg"; }
+function ago(t) {
+  const m = Math.round((Date.now() / 1000 - t) / 60);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} hour${h === 1 ? "" : "s"} ago`;
+  const d = Math.round(h / 24);
+  return `${d} day${d === 1 ? "" : "s"} ago`;
+}
+
+// --------------------------------------------------------------- area
+function showArea() {
+  const has = !!S.area;
+  $("first").hidden = has;
+  $("area-line").innerHTML = has
+    ? `Near <b>${esc(S.area)}</b> · <button type="button" class="link" id="change-area">change</button>`
+    : "";
+  if (!has && S.area_suggestion && !$("first-area").value) $("first-area").value = S.area_suggestion;
+}
+async function saveArea(value) {
+  const r = await api("/api/area", { area: value });
+  if (r.error) { say(r.error, true); return false; }
+  S.area = r.area;
+  showArea();
+  say(`Saved. Searches look near ${r.area}.`);
+  return true;
+}
+$("first-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (await saveArea($("first-area").value) && $("words").value.trim()) search(false);
+  else $("words").focus();
+});
+$("area-line").addEventListener("click", (e) => {
+  if (e.target.id !== "change-area") return;
+  $("area-line").innerHTML = `<form class="area-form" id="area-form">
+      <label for="area-input">Your area</label>
+      <input id="area-input" value="${esc(S.area)}" autocomplete="off">
+      <button type="submit">Save</button> <button type="button" id="area-cancel">Cancel</button></form>`;
+  $("area-input").select();
+  $("area-input").focus();
+});
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "area-form") return;
+  e.preventDefault();
+  await saveArea($("area-input").value);
+});
+document.addEventListener("click", (e) => { if (e.target.id === "area-cancel") showArea(); });
+
+// ------------------------------------------------------------- recent
+function showRecent() {
+  const items = (S.recent || []).filter((r) => r.area === S.area);
+  $("recent").innerHTML = items.length
+    ? `<span class="muted" style="color:var(--muted);font-size:14px;align-self:center">Recent:</span>`
+      + items.map((r) => `<button type="button" data-key="${esc(r.key)}" title="Searched ${esc(ago(r.when))}">${esc(r.words)}</button>`).join("")
+    : "";
+}
+$("recent").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-key]");
+  if (!b) return;
+  $("words").value = b.textContent;
+  const r = await api(`/api/results?key=${encodeURIComponent(b.dataset.key)}`);
+  if (r.error) { say(r.error, true); return; }
+  say("");
+  hide("error"); hide("progress");
+  showResults(r.result);
+});
+
+// ------------------------------------------------------------- search
+function show(id) { $(id).hidden = false; }
+function hide(id) { $(id).hidden = true; }
+async function search(fresh) {
+  const words = $("words").value.trim();
+  if (!words) { say("Type what you're looking for, like: microphone", true); $("words").focus(); return; }
+  if (!S.area) { say("First, tell mpdeals where you are.", true); $("first-area").focus(); return; }
+  say("");
+  $("go").disabled = true;
+  const r = await api("/api/search", { words, fresh });
+  $("go").disabled = false;
+  if (r.need_area) { S.area = ""; showArea(); $("first-area").focus(); say(r.error, true); return; }
+  if (r.busy) { say(r.error, true); return; }
+  if (r.error) { hide("progress"); showError(r.error, []); return; }
+  hide("error");
+  if (r.result) { hide("progress"); showResults(r.result); return; }
+  hide("results");
+  showProgress(r.search);
+  poll();
+}
+$("form").addEventListener("submit", (e) => { e.preventDefault(); search(false); });
+
+function showProgress(st) {
+  show("progress");
+  $("h-progress").textContent = `Looking for “${st.words}” near ${st.area}…`;
+  const lines = st.lines || [];
+  let total = st.pages || 1;
+  for (const l of lines) { const m = /^Looking at up to (\d+) pages/.exec(l); if (m) total = +m[1]; }
+  const done = lines.filter((l) => /^\[.+\] \d+ listings/.test(l)).length;
+  const scoring = done >= total || lines.some((l) => /finds out of \d+ listings/.test(l));
+  $("bar").style.width = `${Math.max(4, Math.min(100, (done / total) * 100))}%`;
+  $("step").textContent = scoring ? "Picking out the deals…"
+    : !lines.length ? "Starting a browser…"
+    : `Page ${Math.min(done + 1, total)} of up to ${total}. This takes about ${total > 2 ? "a minute" : "half a minute"}.`;
+  $("window-note").hidden = !(S.window && S.window.visible && S.window.logged_out);
+  const log = $("log");
+  log.textContent = lines.join("\n");
+  log.scrollTop = log.scrollHeight;
+}
+async function poll() {
+  clearTimeout(polling);
+  const st = await api("/api/search");
+  if (st.error && st.running === undefined) { showError(st.error, []); hide("progress"); return; }
+  if (st.running) { showProgress(st); polling = setTimeout(poll, 1000); return; }
+  hide("progress");
+  if (st.result) { showResults(st.result); refreshRecent(); return; }
+  if (st.error === "Stopped.") { say("Stopped."); return; }
+  showError(st.error || "The search stopped with a problem.", st.lines || []);
+}
+$("stop").addEventListener("click", async () => {
+  $("stop").disabled = true;
+  await api("/api/search/stop", {});
+  $("stop").disabled = false;
+});
+$("hide-window").addEventListener("click", async () => {
+  const r = await api("/api/window", { visible: false });
+  if (r.error) { say(r.error, true); return; }
+  S.window = r.window;
+  $("window-note").innerHTML = "<p>OK: from the next search on, it looks without a window. "
+    + "If searches start coming back empty, turn the window back on under Settings.</p>";
+});
+function showError(text, lines) {
+  show("error");
+  $("error-text").textContent = text;
+  $("error-details").hidden = !lines.length;
+  $("error-log").textContent = lines.join("\n");
+}
+async function refreshRecent() {
+  const st = await api("/api/state");
+  if (!st.error) { S.recent = st.recent; showRecent(); }
+}
+
+// ------------------------------------------------------------ results
+function showResults(data) {
+  R = data;
+  const deals = R.items.filter((i) => i.score >= R.threshold).length;
+  view = deals ? "deals" : "all";
+  $("free").checked = false;
+  $("sort").value = deals ? "score" : "price";
+  show("results");
+  renderResults();
+  $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function sliceLabel(name) {
+  const m = /\[(.+)\]$/.exec(name || "");
+  if (!m) return "Newest listings";
+  if (m[1] === "free") return "Free listings";
+  const [lo, hi] = m[1].split("-");
+  return hi ? `€${lo} to €${hi}` : `€${m[1].replace("+", "")} and up`;
+}
+function renderResults() {
+  const deals = R.items.filter((i) => i.score >= R.threshold);
+  const n = R.items.length;
+  $("h-results").textContent = !n ? `Nothing found for “${R.words}” near ${R.area}`
+    : deals.length ? `${deals.length} good deal${deals.length === 1 ? "" : "s"} for “${R.words}” near ${R.area}`
+    : `No standout deals for “${R.words}” near ${R.area} this time`;
+  $("when").innerHTML = `${n} listing${n === 1 ? "" : "s"} looked at · found ${esc(ago(R.when))}`
+    + (R.reused || Date.now() / 1000 - R.when > 600 ? ` · <button type="button" class="link" id="again">Look again now</button>` : "");
+  $("show-deals").textContent = `Good deals (${deals.length})`;
+  $("show-all").textContent = `Everything (${n})`;
+  $("show-deals").setAttribute("aria-pressed", view === "deals");
+  $("show-all").setAttribute("aria-pressed", view === "all");
+  $("show-deals").disabled = !deals.length;
+  let items = view === "deals" ? deals : R.items.slice();
+  if ($("free").checked) items = items.filter((i) => i.price === 0);
+  if ($("sort").value === "price") items.sort((a, b) => (a.price ?? 1e12) - (b.price ?? 1e12));
+  else items.sort((a, b) => b.score - a.score);
+  if (!n) {
+    const hidden = R.headless ? ` <button type="button" class="link" id="show-window">Show the browser window while it looks</button> (it may help).` : "";
+    $("grid").innerHTML = `<div class="empty" style="grid-column:1/-1">${esc(R.problem || "Marketplace showed nothing for these words in your area.")}${hidden}</div>`;
+  } else if (!items.length) {
+    $("grid").innerHTML = `<div class="empty" style="grid-column:1/-1">None of these are free.</div>`;
+  } else {
+    $("grid").innerHTML = items.map(card).join("");
+  }
+  const pages = R.pages || [];
+  $("how").hidden = !pages.length;
+  $("how-body").innerHTML = `<p style="font-size:14px;margin:8px 0 0;color:var(--muted)">It read the first screen of
+    ${pages.length} Marketplace page${pages.length === 1 ? "" : "s"}, newest listings first. Open one to see it on Facebook yourself:</p>
+    <ol>${pages.map((p) => `<li><a href="${esc(web(p.url))}" target="_blank" rel="noopener noreferrer">${esc(sliceLabel(p.slice))}</a>: ${p.listings} listing${p.listings === 1 ? "" : "s"}${p.status !== "ok" && p.note ? ` <span style="color:var(--muted)">(${esc(p.note)})</span>` : ""}</li>`).join("")}</ol>`;
+}
+function card(i) {
+  const deal = i.score >= R.threshold;
+  const price = i.price === null ? "Price not shown" : i.price === 0 ? "FREE"
+    : money(i.currency, i.price) + (i.original_price ? `<s>${money(i.currency, i.original_price)}</s>` : "");
+  const src = i.has_photo_file ? `/img/${encodeURIComponent(i.id)}?t=${encodeURIComponent(TOKEN)}` : web(i.image);
+  const reasons = (i.reasons || []).slice(0, 3);
+  const ref = i.reference_price ? `<div class="meta">New: ${money(i.currency, i.reference_price)} ${esc(i.reference_source || "")}</div>` : "";
+  return `<a class="card${deal ? " deal" : ""}" href="${esc(web(i.url))}" target="_blank" rel="noopener noreferrer">
+    <div class="img">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}<div class="none">No photo</div>${deal ? '<span class="flag">Good deal</span>' : ""}</div>
+    <div class="body">
+      <div class="price">${price}</div>
+      <div class="title">${esc(i.title)}</div>
+      <div class="meta">${esc(i.location)}</div>${ref}
+      ${reasons.length ? `<ul>${reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
+    </div></a>`;
+}
+$("show-deals").addEventListener("click", () => { view = "deals"; renderResults(); });
+$("show-all").addEventListener("click", () => { view = "all"; renderResults(); });
+$("sort").addEventListener("input", renderResults);
+$("free").addEventListener("input", renderResults);
+document.addEventListener("click", async (e) => {
+  if (e.target.id === "again") { $("words").value = R.words; search(true); }
+  if (e.target.id === "show-window") {
+    const r = await api("/api/window", { visible: true });
+    if (r.error) say(r.error, true);
+    else { S.window = r.window; say("OK: the browser window shows again while it looks."); }
+  }
+});
+// Facebook photo links expire: show "No photo" instead of a broken image.
+document.addEventListener("error", (e) => {
+  if (e.target.tagName === "IMG") e.target.parentElement.classList.add("broken");
+}, true);
+
+// --------------------------------------------------------------- start
+(async () => {
+  S = await api("/api/state");
+  if (S.error) { say(S.error, true); S = { area: "", recent: [] }; return; }
+  if (S.problem) {
+    say(`Your settings file has a problem: ${S.problem} Open Settings (top right) to fix it.`, true);
+    return;
+  }
+  showArea();
+  showRecent();
+  if (!S.area) $("first-area").focus();
+  const st = S.search || {};
+  if (st.running) { $("words").value = st.words || ""; showProgress(st); poll(); }
+  else if (st.result) { $("words").value = st.words || ""; showResults(st.result); }
+})();
+</script>
+</body>
+</html>

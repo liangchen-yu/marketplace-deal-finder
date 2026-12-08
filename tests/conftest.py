@@ -1,6 +1,16 @@
 import pytest
 
 
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A made-up home folder, for tests whose settings keep data in ~/.mpdeals."""
+    path = tmp_path / "home"
+    path.mkdir()
+    monkeypatch.setenv("HOME", str(path))
+    monkeypatch.setenv("USERPROFILE", str(path))  # what ~ means on Windows
+    return path
+
+
 @pytest.fixture(scope="module")
 def chromium():
     """A headless browser for the browser tests: Playwright's Chromium, else installed

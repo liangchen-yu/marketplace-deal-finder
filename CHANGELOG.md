@@ -2,6 +2,20 @@
 
 ## 0.2.0
 
+- **The app**: run `mpdeals` and it opens in your browser with one search box. Type
+  what you want ("microphone", "free sofa", "bike under 100"); it looks at 5
+  Marketplace pages in your area (newest, free, then price ranges worked out from
+  the prices it saw) and shows the good deals first, with everything else a click
+  away. Your area is asked once. Progress shows page by page, with a plain note
+  about the Facebook window (no need to log in, it closes by itself) and a link to
+  stop showing it. Results for the same words are reused for 10 minutes, recent
+  searches are one click away, and there's a gentle limit of 60 pages an hour.
+  `mpdeals find WORDS` does the same in a terminal.
+- Settings are shorter: area, pages per search, the browser window and the account
+  choice up front; saved searches, new prices, photos and storage under Advanced.
+  Saved searches are now optional.
+- Clearer messages: a scan of saved searches says when they last ran and when to try
+  again, and with no saved searches it points to the search box.
 - Logged-out mode, now the default: no Facebook account needed. Reads only the
   first screen of each search and gets coverage by splitting searches into
   `price_bands` and `categories` slices, newest first. Logged-in mode stays

@@ -1,14 +1,8 @@
-import http.client
-import json
-import sys
-import threading
-import time
 from importlib import resources
 
 import pytest
 
 from mpdeals import config, settings
-from mpdeals.cli import main
 
 
 @pytest.fixture
@@ -28,6 +22,15 @@ def test_round_trip_keeps_every_setting(example):
     assert after.photos == before.photos
     assert after.ebay == before.ebay
     assert (after.data_dir, after.report_threshold) == (before.data_dir, before.report_threshold)
+    assert after.area == before.area
+
+
+def test_area_and_no_saved_searches(example):
+    data = settings.to_dict(config.load(example))
+    data.update(area="https://www.facebook.com/marketplace/cork/", searches=[])
+    cfg = settings.save(example, data)
+    assert cfg.area == "cork" and cfg.searches == []
+    assert config.load(example).area == "cork"
 
 
 def test_awkward_text_survives(example):
@@ -72,7 +75,7 @@ def test_page_values_are_converted(example):
         (lambda d: d["searches"][0].update(max_price="lots"), "isn't a valid value"),
         (lambda d: d["searches"][0].update(colour="red"), "unknown setting"),
         (lambda d: d["searches"][0].update(name=""), "needs a name"),
-        (lambda d: d.update(searches=[]), "at least one"),
+        (lambda d: d.update(area="my town"), "Your area"),
         (lambda d: d["browser"].update(mode="sneaky"), "mode must be"),
         (lambda d: d["browser"].update(headless="yes"), "isn't a valid value"),
         (lambda d: d["references"].append({"match": "sofa", "new_price": None}), "new price"),
@@ -111,112 +114,3 @@ def test_preview_lists_the_pages_each_search_loads(example):
     assert len(got[1]["pages"]) == 1
     assert len(got[2]["pages"]) == 6  # 2 categories x 3 bands
     assert "needs an area" in got[3]["error"]
-
-
-# ------------------------------------------------------------------- the server
-
-
-@pytest.fixture
-def server(example, tmp_path):
-    runner = settings.ScanRunner([sys.executable, "-c", "print('scanning');print('3 finds')"])
-    srv, url = settings.make_server(example, tmp_path / "reports", 0, runner=runner)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    page = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
-    page.request("GET", "/")
-    html = page.getresponse().read().decode()
-    token = html.split('const TOKEN = "')[1].split('"')[0]
-
-    def call(path, body=None, token=token, host=None):
-        conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
-        headers = {"X-Mpdeals-Token": token} if token else {}
-        if host:
-            headers["Host"] = host
-        if body is None:
-            conn.request("GET", path, headers=headers)
-        else:
-            headers["Content-Type"] = "application/json"
-            conn.request("POST", path, json.dumps(body), headers)
-        r = conn.getresponse()
-        raw = r.read()
-        try:
-            return r.status, json.loads(raw)
-        except ValueError:
-            return r.status, raw.decode()
-
-    yield call
-    srv.shutdown()
-    srv.server_close()
-
-
-def test_server_needs_its_token_and_its_own_host(server):
-    assert server("/api/config", token="")[0] == 403
-    assert server("/api/config", token="wrong")[0] == 403
-    assert server("/api/save", {"config": {}}, token="")[0] == 403
-    assert server("/api/config", host="evil.example:80")[0] == 403
-    status, data = server("/api/config")
-    assert status == 200 and data["config"]["searches"][0]["name"] == "Bikes Dublin"
-    assert data["problem"] == "" and "bicycle" in data["meta"]["default_labels"]
-
-
-def test_server_saves_and_explains_mistakes(server, example):
-    _, data = server("/api/config")
-    cfg = data["config"]
-    cfg["searches"][0]["location"] = "galway"
-    status, saved = server("/api/save", {"config": cfg})
-    assert status == 200 and saved["config"]["searches"][0]["location"] == "galway"
-    assert config.load(example).searches[0].location == "galway"
-    cfg["searches"][1]["name"] = cfg["searches"][0]["name"]
-    status, bad = server("/api/save", {"config": cfg})
-    assert status == 400 and "different name" in bad["error"]
-    assert server("/api/save", {"config": "nonsense"})[0] == 400
-
-
-def test_server_preview_scan_and_report(server, tmp_path, monkeypatch):
-    _, data = server("/api/config")
-    status, got = server("/api/preview", {"searches": data["config"]["searches"]})
-    assert status == 200 and len(got["searches"]) == 3
-
-    status, started = server("/api/scan", {})
-    assert status == 200
-    for _ in range(100):
-        _, st = server("/api/scan")
-        if not st["running"]:
-            break
-        time.sleep(0.05)
-    assert st["code"] == 0 and st["lines"] == ["scanning", "3 finds"]
-
-    status, err = server("/api/open-report", {})
-    assert status == 404 and "No report yet" in err["error"]
-    opened = []
-    monkeypatch.setattr(settings.webbrowser, "open", opened.append)
-    (tmp_path / "reports").mkdir()
-    (tmp_path / "reports" / "latest.html").write_text("<p>report</p>", encoding="utf-8")
-    assert server("/api/open-report", {})[0] == 200
-    assert opened and opened[0].endswith("latest.html")
-
-
-def test_broken_config_opens_with_example_settings(server, example):
-    example.write_text('[[search]]\nname = "x"\nlocation = dublin\n', encoding="utf-8")
-    status, data = server("/api/config")
-    assert status == 200 and "problem" in data and data["problem"]
-    assert data["config"]["searches"][0]["name"] == "Bikes Dublin"
-
-
-def test_settings_command_creates_config(tmp_path, monkeypatch, capsys):
-    calls = []
-    monkeypatch.setattr(settings, "serve", lambda *a: calls.append(a))
-    path = tmp_path / "new" / "config.toml"
-    path.parent.mkdir()
-    main(["settings", "-c", str(path), "--no-open", "--port", "9999"])
-    assert config.load(path).searches  # the example, ready to change on the page
-    assert len(calls) == 1 and calls[0][0] == path and calls[0][2:] == (9999, False)
-    assert "Created" in capsys.readouterr().out
-
-
-def test_busy_port_has_a_clear_message(example, tmp_path):
-    srv, _ = settings.make_server(example, tmp_path, 0)
-    try:
-        with pytest.raises(SystemExit, match="busy"):
-            settings.make_server(example, tmp_path, srv.server_address[1])
-    finally:
-        srv.server_close()
