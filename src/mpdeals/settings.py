@@ -337,6 +337,12 @@ class ScanRunner:
 # -------------------------------------------------------------------- server
 
 
+class _Server(ThreadingHTTPServer):
+    # On Windows, "reuse address" would let a second copy of this page quietly share
+    # the port with the first; without it, the second one gets a clear "port busy".
+    allow_reuse_address = sys.platform != "win32"
+
+
 def make_server(config_path: Path, out_dir: Path, port: int = DEFAULT_PORT, runner=None):
     """(server, url). Nothing outside this computer can reach it, and other websites
     open in your browser can't use it: every request must carry this page's token."""
@@ -446,7 +452,7 @@ def make_server(config_path: Path, out_dir: Path, port: int = DEFAULT_PORT, runn
             self._send(404, b"not found", "text/plain")
 
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        server = _Server(("127.0.0.1", port), Handler)
     except OSError as e:
         raise SystemExit(
             f"Port {port} is busy ({e.strerror}). Is the settings page already open "
