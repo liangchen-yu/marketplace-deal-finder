@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from mpdeals.cli import main
 
 
@@ -118,6 +120,9 @@ def test_quiet_hours():
     assert _in_quiet_hours("23-7", 23) and _in_quiet_hours("23-7", 0) and _in_quiet_hours("23-7", 6)
     assert not _in_quiet_hours("23-7", 7) and not _in_quiet_hours("23-7", 12)
     assert _in_quiet_hours("1-5", 3) and not _in_quiet_hours("1-5", 5)
+    for bad in ("23:00-07:00", "7", "25-3", "5-5", "night"):
+        with pytest.raises(SystemExit, match="quiet-hours"):
+            _in_quiet_hours(bad, 3)
 
 
 def test_schedule_command_windows_quotes_paths():
@@ -174,7 +179,7 @@ def test_watch_runs_then_stops_cleanly(tmp_path, monkeypatch, capsys):
         return []
 
     def stop(seconds):
-        assert 30 * 60 * 0.9 <= seconds <= 30 * 60 * 1.1
+        assert 30 * 60 <= seconds <= 30 * 60 * 1.1  # never sooner than the 30 min minimum
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli, "run_scan", fake_scan)

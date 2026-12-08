@@ -200,11 +200,24 @@ def cmd_open(args) -> None:
     print(f"Opened {latest}")
 
 
-def _in_quiet_hours(spec: str, hour: int) -> bool:
-    """spec "23-7" means 23:00 to 06:59. Empty means never quiet."""
+def _quiet_hours(spec: str) -> tuple[int, int] | None:
+    """ "23-7" -> (23, 7): 23:00 to 06:59. Empty -> None (never quiet)."""
     if not spec:
+        return None
+    try:
+        start, end = (int(x) for x in spec.split("-"))
+    except ValueError:
+        start = end = -1
+    if not (0 <= start <= 23 and 0 <= end <= 23) or start == end:
+        raise SystemExit(f'--quiet-hours: use two different hours 0-23, like "23-7" (got {spec!r})')
+    return start, end
+
+
+def _in_quiet_hours(spec: str, hour: int) -> bool:
+    quiet = _quiet_hours(spec)
+    if quiet is None:
         return False
-    start, end = (int(x) for x in spec.split("-"))
+    start, end = quiet
     return start <= hour < end if start < end else hour >= start or hour < end
 
 
@@ -214,7 +227,9 @@ def cmd_watch(args) -> None:
     from . import config
 
     cfg = config.load(args.config)
-    every = max(args.every, cfg.browser.min_minutes_between_runs)
+    _quiet_hours(args.quiet_hours)  # a typo should fail now, not at the first run
+    shortest = cfg.browser.min_minutes_between_runs
+    every = max(args.every, shortest)
     if every != args.every:
         print(f"Using every {every} min (min_minutes_between_runs in config.toml).")
     print(f"Scanning every ~{every} min. Leave this window open; Ctrl+C to stop.")
@@ -238,8 +253,9 @@ def cmd_watch(args) -> None:
                 print(f"Run failed: {e}")
             except Exception as e:  # noqa: BLE001
                 print(f"Run failed unexpectedly: {type(e).__name__}: {e}")
-        # +/-10% jitter so runs don't land at the exact same minute every time
-        wait = every * 60 * random.uniform(0.9, 1.1)
+        # +/-10% jitter so runs don't land at the same minute every time, but never
+        # sooner than min_minutes_between_runs
+        wait = max(every * 60 * random.uniform(0.9, 1.1), shortest * 60)
         print(f"Next run around {datetime.fromtimestamp(time.time() + wait):%H:%M}.")
         time.sleep(wait)
 
