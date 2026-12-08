@@ -126,7 +126,7 @@ def run(config_path: str, check_browser_start: bool = True) -> int:
     from . import config
 
     if not Path(config_path).exists():
-        r.line(FAIL, f"No settings file at {config_path}", "Run: mpdeals init")
+        r.line(FAIL, f"No settings file at {config_path}", "Run: mpdeals settings")
     else:
         try:
             cfg = config.load(config_path)

@@ -104,7 +104,7 @@ def test_doctor_reports_without_crashing(tmp_path, capsys):
     from mpdeals import doctor
 
     assert doctor.run(str(tmp_path / "missing.toml"), check_browser_start=False) == 1
-    assert "mpdeals init" in capsys.readouterr().out
+    assert "mpdeals settings" in capsys.readouterr().out
     p = tmp_path / "c.toml"
     p.write_text(
         f'data_dir = "{tmp_path.as_posix()}/data"\n[[search]]\nname = "a"\n', encoding="utf-8"

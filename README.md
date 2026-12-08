@@ -53,9 +53,9 @@ mpdeals doctor
 Then, on any system:
 
 ```
-mpdeals demo      # a report from made-up sample data, no Facebook needed
-mpdeals init      # creates config.toml: set your area and searches
-mpdeals scan      # run your searches and open the report
+mpdeals demo        # a report from made-up sample data, no Facebook needed
+mpdeals settings    # set your area and searches in a page in your browser
+mpdeals scan        # run your searches and open the report
 ```
 
 `mpdeals doctor` checks everything (Python, browser, settings, optional extras)
@@ -65,6 +65,20 @@ needed by default. Already have Chrome or Edge? Set `channel = "chrome"` (or
 
 Each new terminal: `cd` into the folder and activate again
 (`.\.venv\Scripts\Activate.ps1` or `source .venv/bin/activate`) before using `mpdeals`.
+
+## Changing your settings
+
+`mpdeals settings` opens a page in your browser where you can change everything:
+your searches (area, search words, category, prices, price bands), how it scans,
+new prices to compare with, photo tagging, and the report. It checks your changes
+before saving and tells you what to fix. Each search shows the Marketplace pages it
+will load, so you can open them and check the area and filters on Facebook yourself.
+"Save and scan now" runs a scan from the page, and "Open latest report" opens the result.
+
+The page only works on your own computer (it's served from 127.0.0.1) and stops
+when you press Ctrl+C in the window where you started it. It saves to `config.toml`
+and keeps the previous version as `config.toml.bak`. You can still edit
+`config.toml` by hand if you prefer: `mpdeals init` creates a commented one.
 
 ## Logged out or logged in
 

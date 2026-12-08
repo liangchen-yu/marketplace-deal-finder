@@ -1,7 +1,8 @@
 """mpdeals: find Facebook Marketplace listings worth checking by hand.
 
 mpdeals doctor               check your setup and say what to fix
-mpdeals init                 create config.toml to edit
+mpdeals settings             change your searches and settings in your browser
+mpdeals init                 create config.toml to edit by hand
 mpdeals scan                 run your saved searches and write a report
 mpdeals open                 open the latest report again
 mpdeals watch --every 120    scan every 2 hours while this window is open
@@ -119,6 +120,17 @@ def cmd_init(args) -> None:
     example = resources.files("mpdeals").joinpath("config.example.toml").read_text("utf-8")
     dest.write_text(example, encoding="utf-8")
     print(f"Wrote {dest}. Set your area and searches in it, then run `mpdeals scan`.")
+
+
+def cmd_settings(args) -> None:
+    from . import settings
+
+    path = Path(args.config)
+    if not path.exists():
+        example = resources.files("mpdeals").joinpath("config.example.toml").read_text("utf-8")
+        path.write_text(example, encoding="utf-8")
+        print(f"Created {path} with example searches: change them on the page.")
+    settings.serve(path, Path(args.out), args.port, not args.no_open)
 
 
 def cmd_login(args) -> None:
@@ -529,7 +541,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("doctor", "check your setup and say what to fix", cmd_doctor, config=True)
     p.add_argument("--no-browser", action="store_true", help="skip the browser start check")
-    p = add("init", "create a config.toml to edit", cmd_init, config=True)
+    p = add(
+        "settings", "change your searches and settings in your browser", cmd_settings, config=True
+    )
+    p.add_argument("-o", "--out", default="reports", help="reports folder (default: reports)")
+    p.add_argument("--port", type=int, default=8766, help="local port (default 8766)")
+    p.add_argument("--no-open", action="store_true", help="don't open the page in a browser")
+    p = add("init", "create a config.toml to edit by hand", cmd_init, config=True)
     p.add_argument("--force", action="store_true", help="overwrite an existing file")
     add("login", "logged-in mode only: log in to Facebook once by hand", cmd_login, config=True)
     p = add(

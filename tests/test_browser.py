@@ -104,26 +104,6 @@ def site(tmp_path_factory):
     server.shutdown()
 
 
-@pytest.fixture(scope="module")
-def chromium():
-    sync_api = pytest.importorskip("playwright.sync_api")
-    p = sync_api.sync_playwright().start()
-    browser_, channel = None, ""
-    for ch in ("", "chrome"):
-        try:
-            browser_ = p.chromium.launch(headless=True, **({"channel": ch} if ch else {}))
-            channel = ch
-            break
-        except Exception:
-            continue
-    if browser_ is None:
-        p.stop()
-        pytest.skip("no Chromium or Chrome available for Playwright")
-    yield browser_, channel
-    browser_.close()
-    p.stop()
-
-
 @pytest.fixture
 def page(chromium):
     ctx = chromium[0].new_context(locale="en-IE")

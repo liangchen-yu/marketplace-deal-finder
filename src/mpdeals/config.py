@@ -74,8 +74,14 @@ def _build(cls, data: dict, where: str):
 def load(path: str | Path) -> Config:
     path = Path(path)
     if not path.exists():
-        raise SystemExit(f"No config at {path}. Run `mpdeals init` to create one.")
-    text = path.read_text(encoding="utf-8-sig")  # -sig: Notepad may add a BOM
+        raise SystemExit(
+            f"No config at {path}. Run `mpdeals settings` (or `mpdeals init`) to create one."
+        )
+    return parse(path.read_text(encoding="utf-8-sig"), path)  # -sig: Notepad may add a BOM
+
+
+def parse(text: str, path: str | Path = "config.toml") -> Config:
+    """Settings from TOML text. Any problem raises SystemExit with a plain message."""
     try:
         raw = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:

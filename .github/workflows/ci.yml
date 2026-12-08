@@ -34,7 +34,7 @@ jobs:
       - run: pytest -q
 
   browser:
-    # Runs tests/test_browser.py against the fake Marketplace pages in a real Chromium.
+    # The fake Marketplace pages and the settings page, in a real Chromium.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,4 +43,4 @@ jobs:
           python-version: "3.13"
       - run: pip install -e ".[dev,browser]"
       - run: python -m playwright install --with-deps chromium
-      - run: pytest -q tests/test_browser.py
+      - run: pytest -q tests/test_browser.py tests/test_settings_page.py

@@ -43,6 +43,10 @@
   in batches. `mpdeals tag` tags photos from earlier scans; `mpdeals evaluate`
   measures the tagger against your labels (accuracy, coverage, mix-ups).
 - Tests run made-up Marketplace pages in a real browser, in CI.
+- `mpdeals settings`: change your searches and every other setting in a page in
+  your browser instead of editing config.toml. It checks changes before saving
+  (keeping config.toml.bak), shows the Marketplace pages each search loads, and
+  can start a scan and open the latest report. Local only, with a per-session token.
 
 ## 0.1.0
 
