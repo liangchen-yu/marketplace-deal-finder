@@ -80,12 +80,9 @@ def _score_and_report(
     previous = store.previous([x.id for x in listings]) if store else {}
     last_prices = {k: v[0] for k, v in previous.items() if v[0] is not None}
     photo_shows = {}
+    notes: list[str] = []
     if cfg is not None and cfg.photos is not None:
-        from .photos import tag_listings
-
-        tags = tag_listings(listings, cfg.photos, store)
-        if store and cfg.photos.tagger != "none":
-            store.save_listing_tags(tags, cfg.photos.tagger)
+        tags = _photo_tags(listings, cfg, store, notes)
         for x in listings:
             x.photo_tags = tags.get(x.id, x.photo_tags)
         photo_shows = {s.name: s.photo_shows for s in cfg.searches if s.photo_shows}
@@ -106,7 +103,8 @@ def _score_and_report(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     if json_path is not None:
-        report.write_json(scored, len(listings), t, json_path, **(meta or {}))
+        meta = {**(meta or {}), "notes": [*(meta or {}).get("notes", []), *notes]}
+        report.write_json(scored, len(listings), t, json_path, **meta)
         html_path = json_path.with_suffix(".html")
         report.write_html(scored, len(listings), t, html_path)
         print(report.terminal(found, len(listings)))
@@ -127,6 +125,27 @@ def _score_and_report(
     if open_html or (open_if_new and new_finds):
         webbrowser.open(latest.resolve().as_uri())
     return found
+
+
+def _photo_tags(listings, cfg, store, notes: list[str]) -> dict[str, list[str]]:
+    """What each photo shows, if a photo tagger is set up. It's optional: when it can't
+    run (not installed, no model, no API key...), the search goes on without it."""
+    from .photos import tag_listings
+
+    try:
+        tags = tag_listings(listings, cfg.photos, store)
+    except (Exception, SystemExit) as e:
+        why = " ".join(str(e).split()) or type(e).__name__
+        note = (
+            f"Photo recognition was skipped ({why}). Everything else works without it, "
+            "or turn it off under Settings > Advanced > Photos."
+        )
+        print(f"Note: {note}")
+        notes.append(note)
+        return {x.id: list(x.photo_tags) for x in listings if x.photo_tags}
+    if store and cfg.photos.tagger != "none":
+        store.save_listing_tags(tags, cfg.photos.tagger)
+    return tags
 
 
 def cmd_init(args) -> None:

@@ -3,17 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
 <title>mpdeals: find deals on Marketplace</title>
 <link rel="icon" href="data:,">
 <style>
 :root { --bg: #f5f5f2; --card: #fff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
         --accent: #1f6f43; --accent-text: #fff; --soft: #e6f2ea; --warn: #b3261e; --warn-bg: #fbeae9;
         --note-bg: #fff6e0; --note-line: #e8c66a; --shadow: 0 1px 3px rgba(0,0,0,.08); }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #161615; --card: #222220; --text: #ececea; --muted: #9a9a94; --line: #34342f;
-          --accent: #3fa36b; --accent-text: #0d0d0c; --soft: #1d3326; --warn: #f2b8b5; --warn-bg: #3a2120;
-          --note-bg: #332b17; --note-line: #7a6326; --shadow: none; }
-}
+html { color-scheme: light; background: var(--bg); }
 * { box-sizing: border-box; }
 body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0;
        background: var(--bg); color: var(--text); }
@@ -103,6 +100,7 @@ pre { background: #111; color: #ddd; border-radius: 10px; padding: 10px 12px; ma
 .card ul { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; color: var(--muted); }
 .empty { text-align: center; color: var(--muted); padding: 40px 0; }
 .how ol { margin: 6px 0 0; padding-left: 22px; font-size: 14px; }
+.quiet { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
 footer { max-width: 1100px; margin: 0 auto; padding: 0 24px 28px; color: var(--muted); font-size: 13px; }
 @media (max-width: 560px) {
   h1 { font-size: 24px; }
@@ -184,6 +182,7 @@ footer { max-width: 1100px; margin: 0 auto; padding: 0 24px 28px; color: var(--m
       <label><input type="checkbox" id="free"> Free only</label>
     </div>
     <div class="grid" id="grid"></div>
+    <div id="notes"></div>
     <details class="how" id="how"><summary>How it searched</summary><div id="how-body"></div></details>
   </section>
 </main>
@@ -213,6 +212,7 @@ async function api(path, body) {
   }
 }
 function say(text, warn = false) { $("msg").textContent = text; $("msg").className = warn ? "msg warn" : "msg"; }
+function busy(on) { $("go").disabled = on; $("go").textContent = on ? "Looking…" : "Find deals"; }
 function ago(t) {
   const m = Math.round((Date.now() / 1000 - t) / 60);
   if (m < 1) return "just now";
@@ -288,9 +288,9 @@ async function search(fresh) {
   if (!words) { say("Type what you're looking for, like: microphone", true); $("words").focus(); return; }
   if (!S.area) { say("First, tell mpdeals where you are.", true); $("first-area").focus(); return; }
   say("");
-  $("go").disabled = true;
+  busy(true);
   const r = await api("/api/search", { words, fresh });
-  $("go").disabled = false;
+  if (!r.search) busy(false);
   if (r.need_area) { S.area = ""; showArea(); $("first-area").focus(); say(r.error, true); return; }
   if (r.busy) { say(r.error, true); return; }
   if (r.error) { hide("progress"); showError(r.error, []); return; }
@@ -304,6 +304,7 @@ $("form").addEventListener("submit", (e) => { e.preventDefault(); search(false);
 
 function showProgress(st) {
   show("progress");
+  busy(true);
   $("h-progress").textContent = `Looking for “${st.words}” near ${st.area}…`;
   const lines = st.lines || [];
   let total = st.pages || 1;
@@ -322,9 +323,11 @@ function showProgress(st) {
 async function poll() {
   clearTimeout(polling);
   const st = await api("/api/search");
-  if (st.error && st.running === undefined) { showError(st.error, []); hide("progress"); return; }
+  if (st.error && st.running === undefined) { showError(st.error, []); hide("progress"); busy(false); return; }
   if (st.running) { showProgress(st); polling = setTimeout(poll, 1000); return; }
   hide("progress");
+  busy(false);
+  say("");
   if (st.result) { showResults(st.result); refreshRecent(); return; }
   if (st.error === "Stopped.") { say("Stopped."); return; }
   showError(st.error || "The search stopped with a problem.", st.lines || []);
@@ -395,6 +398,7 @@ function renderResults() {
   } else {
     $("grid").innerHTML = items.map(card).join("");
   }
+  $("notes").innerHTML = (R.notes || []).map((n) => `<p class="quiet">ⓘ ${esc(n)}</p>`).join("");
   const pages = R.pages || [];
   $("how").hidden = !pages.length;
   $("how-body").innerHTML = `<p style="font-size:14px;margin:8px 0 0;color:var(--muted)">It read the first screen of

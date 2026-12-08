@@ -188,6 +188,35 @@ def test_nothing_found_says_why(tmp_path, monkeypatch):
     assert "window" in data["problem"]  # hidden window: suggest showing it
 
 
+def test_photo_tagger_problems_never_stop_a_search(tmp_path, monkeypatch):
+    from mpdeals import photos
+
+    def with_photos(base, cfg, pages, image_dir=None, debug_dir=None, log=None, page=None):
+        image_dir.mkdir(parents=True, exist_ok=True)
+        cards = [dict(c) for c in FAKE_CARDS]
+        for c in cards:
+            n = c["href"].split("/")[-2]
+            (image_dir / f"{n}.jpg").write_bytes(b"\xff\xd8\xff\xe0 photo")
+            c["img_file"] = str(image_dir / f"{n}.jpg")
+        log.append({"slice": base.name, "status": "ok", "listings": len(cards)})
+        return cards
+
+    def not_installed(cfg):
+        raise SystemExit("The local photo tagger isn't installed. Run:\n  pip install x")
+
+    monkeypatch.setattr(browser, "find_cards", with_photos)
+    monkeypatch.setattr(photos, "make_tagger", not_installed)
+    cfg = make_cfg(tmp_path)
+    cfg.photos = photos.PhotoConfig(tagger="clip")
+    data = find.run(cfg, "microphone", "", tmp_path)
+    assert len(data["items"]) == 5
+    assert data["notes"] == [
+        "Photo recognition was skipped (The local photo tagger isn't installed. Run: pip "
+        "install x). Everything else works without it, or turn it off under Settings > "
+        "Advanced > Photos."
+    ]
+
+
 def test_closed_window_is_explained(tmp_path, monkeypatch):
     def closed(*a, **kw):
         raise RuntimeError("Target page, context or browser has been closed")

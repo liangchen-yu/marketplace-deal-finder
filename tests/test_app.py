@@ -125,6 +125,15 @@ def test_search_shows_progress_then_results(server, tmp_path):
     assert wait_for(server)["code"] == 0
 
 
+def test_a_missing_photo_add_on_is_a_quiet_note(server, cfg_path, monkeypatch):
+    monkeypatch.setenv("FAKE_NO_TAGGER", "1")
+    write_config(cfg_path, extra="[photos]\ntagger = 'clip'\n")
+    server("/api/search", {"words": "microphone"})
+    st = wait_for(server)
+    assert st["code"] == 0 and len(st["result"]["items"]) == 6
+    assert "Photo recognition was skipped" in st["result"]["notes"][0]
+
+
 def test_free_words_look_at_one_page(server):
     server("/api/search", {"words": "free sofa"})
     st = wait_for(server)

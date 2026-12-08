@@ -16,6 +16,10 @@
   Saved searches are now optional.
 - Clearer messages: a scan of saved searches says when they last ran and when to try
   again, and with no saved searches it points to the search box.
+- Photo recognition never stops a search or scan: when it can't run (say its add-on
+  isn't installed), it's skipped with a short note.
+- The pages use one light look, so they stay readable in browsers that paint the
+  page white behind a dark theme.
 - Logged-out mode, now the default: no Facebook account needed. Reads only the
   first screen of each search and gets coverage by splitting searches into
   `price_bands` and `categories` slices, newest first. Logged-in mode stays

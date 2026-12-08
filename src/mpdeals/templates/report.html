@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
 <title>Marketplace finds · __STAMP__</title>
 <style>
 :root {
@@ -10,10 +11,7 @@
   --accent: #1f6f43; --accent-text: #fff; --new: #c27c0e; --star: #e0a030;
   --shadow: 0 1px 3px rgba(0,0,0,.08);
 }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #161615; --card: #222220; --text: #ececea; --muted: #9a9a94; --line: #34342f;
-          --accent: #3fa36b; --accent-text: #0d0d0c; --new: #e0a030; --shadow: none; }
-}
+html { color-scheme: light; background: var(--bg); }
 * { box-sizing: border-box; }
 body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0;
        background: var(--bg); color: var(--text); }

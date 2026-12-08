@@ -84,11 +84,13 @@ def test_progress_explains_the_browser_window(served, page, monkeypatch):
     assert "Looking for “desk under 80” near cork" in page.text_content("#h-progress")
     page.wait_for_function("document.getElementById('step').textContent.includes('Page')")
     assert page.is_visible("#window-note")
+    assert page.is_disabled("#go") and page.text_content("#go") == "Looking…"
     page.click("#hide-window")
     page.wait_for_selector("#window-note:has-text('without a window')")
     assert config.load(path).browser.headless
     page.wait_for_selector("#results:not([hidden])", timeout=20_000)
     assert page.is_hidden("#progress")
+    assert page.is_enabled("#go") and page.text_content("#go") == "Find deals"
     assert page.errors == []
 
 
@@ -131,3 +133,35 @@ def test_change_area(served, page):
     page.wait_for_selector("#area-line b:has-text('galway')")
     assert config.load(path).area == "galway"
     assert page.errors == []
+
+
+def test_photo_add_on_missing_is_only_a_note(served, page, monkeypatch):
+    path, url = served
+    monkeypatch.setenv("FAKE_NO_TAGGER", "1")
+    path.write_text(path.read_text(encoding="utf-8") + "[photos]\ntagger = 'clip'\n", "utf-8")
+    page.goto(url)
+    set_area(page)
+    search(page, "microphone")
+    page.wait_for_selector("#results:not([hidden])", timeout=20_000)
+    assert "Photo recognition was skipped" in page.text_content("#notes")
+    assert page.is_hidden("#error")
+    assert page.errors == []
+
+
+def dark_on_light(rgb: str) -> bool:
+    r, g, b = (int(x) for x in rgb[rgb.index("(") + 1 : rgb.index(")")].split(",")[:3])
+    return r + g + b < 200
+
+
+def test_readable_with_a_dark_system_theme(served, chromium):
+    _, url = served
+    ctx = chromium[0].new_context(color_scheme="dark")
+    pg = ctx.new_page()
+    pg.goto(url)
+    pg.wait_for_selector("#first:not([hidden])")
+    # Some browsers or add-ons paint the page white whatever it asks for: the text
+    # has to stay dark either way.
+    pg.add_style_tag(content="html, body { background: #fff !important; }")
+    for sel in ("h1", ".brand", "#first h2", "#msg"):
+        assert dark_on_light(pg.eval_on_selector(sel, "e => getComputedStyle(e).color")), sel
+    ctx.close()
