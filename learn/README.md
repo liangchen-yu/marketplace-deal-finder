@@ -60,9 +60,15 @@ or a simpler model.
 
 ## Setup (Windows, PowerShell)
 
+From the project folder, with the virtual environment active
+(`.\.venv\Scripts\Activate.ps1`):
+
 ```powershell
-pip install -e ".[learn]"      # PyTorch (CPU), OpenCLIP, scikit-learn, Pillow
+python -m pip install -e ".[learn]"
 ```
+
+That installs PyTorch, OpenCLIP, scikit-learn and Pillow (about 1.5 GB). The
+first CLIP run downloads the model weights once (about 600 MB).
 
 The scripts are split into cells with `# %%`. In VS Code, open one and click
 **Run Cell** to step through it like a notebook. Or just run the whole file:
@@ -77,7 +83,14 @@ In `config.toml`:
 tagger = "clip"
 ```
 
-Then run `mpdeals scan`. Each saved photo gets a tag, and you can filter by it in the report.
+Then run `mpdeals scan`. Each saved photo gets a tag, and you can filter by it in
+the report. To tag photos you saved in earlier scans too, run `mpdeals tag`.
+
+How it works: CLIP turns the photo into 512 numbers, and turns a sentence for each
+category ("a photo of bicycle for sale.", "a close-up photo of bicycle.", ...) into
+512 numbers too. The category whose sentences are closest wins. mpdeals averages six
+phrasings per category (*prompt ensembling*), which is usually a little more accurate
+than any one sentence. The probe script shows you the difference on your own photos.
 
 ## Step 2: label your photos
 
@@ -94,7 +107,18 @@ Tips:
 - Be consistent. If "armchair" and "sofa" are hard to tell apart, decide a rule or
   merge them in `[photos] labels`.
 - Your labelled photos are also how you **measure** CLIP, so even if you stop
-  here you learn how good it is on *your* photos.
+  here you learn how good it is on *your* photos:
+
+```powershell
+mpdeals evaluate         # CLIP's accuracy on your labels, per category, and its mix-ups
+```
+
+It also shows **coverage**: how often CLIP is sure enough (`min_confidence`) to tag
+a photo at all, and how often those tags are right. Raising `min_confidence` makes
+the tags it does give more trustworthy, but fewer photos get one. That trade-off
+(precision against coverage) comes up everywhere in ML.
+
+Then export the labels for training:
 
 ```powershell
 mpdeals dataset          # writes dataset/train/<category>/... and dataset/val/...
@@ -108,7 +132,8 @@ python learn/01_linear_probe.py
 
 It prints three things:
 
-1. **Zero-shot CLIP accuracy** on your val photos. This is your baseline.
+1. **Zero-shot CLIP accuracy** on your val photos, with one sentence per category
+   and with the six averaged. This is your baseline.
 2. **Linear probe accuracy**, trained on your train photos.
 3. A **learning curve**: accuracy when trained on 25%, 50% and 100% of your
    labels. If it's still climbing at 100%, more labels will help.
@@ -120,6 +145,10 @@ It saves `my_probe.npz`. To use it in the tool:
 tagger = "probe"
 probe_path = "my_probe.npz"
 ```
+
+`mpdeals evaluate` now measures your probe instead of CLIP. It only uses the
+validation photos, because the probe learned from the others. If you gave
+`mpdeals dataset` a different `--val`, pass the same one: `mpdeals evaluate --val 0.3`.
 
 Things to try: change `C` (how strongly it's held back from overfitting), drop a
 confusing category, or label 100 more photos, then run it again and compare.

@@ -1,18 +1,23 @@
 """Tag each listing with what its photo shows, for sellers who don't name the item
 or pick a category ("for sale", "as pictured", "€20").
 
-Two optional taggers, chosen with `[photos] tagger` in config.toml:
+Three optional taggers, chosen with `[photos] tagger` in config.toml:
 
 - "clip": a free model that runs on your own computer (OpenCLIP ViT-B-32).
-  Install with `pip install -e ".[photos]"` (about 1.5 GB with PyTorch; the model
-  downloads once on first use, about 600 MB). Roughly 0.1-0.3 s per photo on a
-  laptop CPU. Photos never leave your computer. Good at broad things (bike, sofa,
-  phone), weaker at fine detail (exact model, condition).
-- "claude": Anthropic's Claude vision API. Install with `pip install -e ".[claude]"`
-  and log in with `ant auth login` or set ANTHROPIC_API_KEY. More accurate, costs
-  money per photo (see README), and sends each photo to Anthropic.
+  Install with `python -m pip install -e ".[photos]"` (about 1.5 GB with PyTorch;
+  the model downloads once on first use, about 600 MB). Roughly 0.1-0.3 s per photo
+  on a laptop CPU. Photos never leave your computer. Good at broad things (bike,
+  sofa, phone), weaker at fine detail (exact model, condition).
+- "probe": your own small model on top of CLIP, trained on your labels with
+  learn/01_linear_probe.py. Same install and speed as "clip".
+- "claude": Anthropic's Claude vision API. Install with
+  `python -m pip install -e ".[claude]"` and log in with `ant auth login` or set
+  ANTHROPIC_API_KEY. More accurate, costs money per photo (see README), and sends
+  each photo to Anthropic.
 
-Tags are cached in the history database, so each photo is only tagged once.
+Every tagger ranks the labels for a batch of photos (`rank_batch`); the top ones
+above min_confidence become the listing's tags. Tags are cached in the history
+database, so each photo is only tagged once.
 """
 
 from __future__ import annotations

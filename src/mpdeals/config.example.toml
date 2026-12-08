@@ -91,9 +91,10 @@ max_lookups = 40          # per scan; results are cached for a week
 # what it is or pick a category. Then add photo_shows = ["bicycle"] to a
 # [[search]] to keep only listings whose photo shows a bicycle.
 [photos]
-tagger = "none"          # "clip"   free, runs on your computer: pip install -e ".[photos]"
+tagger = "none"          # "clip"   free, runs on your computer: python -m pip install -e ".[photos]"
                          # "probe"  your own model trained with learn/ (see learn/README.md)
-                         # "claude" Claude vision API, more accurate, paid: pip install -e ".[claude]"
+                         # "claude" Claude vision API, more accurate, paid: python -m pip install -e ".[claude]"
+                         # Then: `mpdeals tag` tags earlier photos, `mpdeals evaluate` measures it.
 # probe_path = "my_probe.npz"
 # claude_model = "claude-opus-5-5"   # "claude-haiku-5-5" is far cheaper
 # min_confidence = 0.25

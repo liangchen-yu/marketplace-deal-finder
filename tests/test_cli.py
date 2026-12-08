@@ -149,8 +149,8 @@ def test_schedule_command_cron():
     assert _cron_times(2000) == ("0 9 * * *", 1440)
     d = Path("/home/me/d")
     line = schedule_command(d / "config.toml", d / "reports", 120, "Linux")
-    assert line.startswith('0 */2 * * * cd "/home/me/d" && "')
-    assert '-m mpdeals scan --no-open -c "/home/me/d/config.toml"' in line
+    assert line.startswith(f'0 */2 * * * cd "{d}" && "')  # str(d): \\ on Windows
+    assert f'-m mpdeals scan --no-open -c "{d / "config.toml"}"' in line
 
 
 def test_schedule_prints_but_changes_nothing(tmp_path, capsys):

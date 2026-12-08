@@ -3,7 +3,7 @@
 Run the whole file:   python learn/01_linear_probe.py
 Or step through it:   open in VS Code and click "Run Cell" above each # %% line.
 
-Needs:  pip install -e ".[learn]"   and a dataset from `mpdeals dataset`.
+Needs:  python -m pip install -e ".[learn]"   and a dataset from `mpdeals dataset`.
 """
 
 # %% Settings: change these and re-run to experiment
@@ -68,12 +68,23 @@ y_val = np.array([labels.index(lbl) for _, lbl in val])
 print("Each photo is now a vector of", X_train.shape[1], "numbers.")
 
 # %% Baseline: zero-shot CLIP (no training on your labels at all)
-with torch.no_grad():
-    t = model.encode_text(tokenizer([f"a photo of {lbl} for sale" for lbl in labels]))
-    text = (t / t.norm(dim=-1, keepdim=True)).numpy()
-zero_shot_pred = (X_val @ text.T).argmax(axis=1)
-zero_shot_acc = (zero_shot_pred == y_val).mean()
-print(f"Zero-shot CLIP accuracy on val: {zero_shot_acc:.0%}")
+# CLIP turns a sentence per category into 512 numbers too; the photo's guess is the
+# category whose sentence is closest. mpdeals averages several phrasings per category
+# ("prompt ensembling"); here you can see whether that beats a single sentence.
+from mpdeals.photos import TEMPLATES, text_features
+
+
+def zero_shot_accuracy(templates: list[str]) -> float:
+    text = text_features(model, tokenizer, labels, templates).numpy()
+    return ((X_val @ text.T).argmax(axis=1) == y_val).mean()
+
+
+single = zero_shot_accuracy(["a photo of {} for sale."])
+zero_shot_acc = zero_shot_accuracy(TEMPLATES)  # what `tagger = "clip"` does
+print(
+    f"Zero-shot CLIP accuracy on val: one sentence {single:.0%}, "
+    f"{len(TEMPLATES)} sentences averaged {zero_shot_acc:.0%}"
+)
 
 # %% Linear probe: logistic regression on CLIP features, trained on YOUR labels
 from sklearn.linear_model import LogisticRegression

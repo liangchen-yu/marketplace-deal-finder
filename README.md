@@ -161,13 +161,27 @@ photo_shows = ["bicycle"]
 
 | Tagger | Install | Speed | Cost | Notes |
 | --- | --- | --- | --- | --- |
-| `clip` | `pip install -e ".[photos]"`, about 1.5 GB, plus a one-off 600 MB model download | about 0.1 to 0.3 s per photo on a laptop CPU | Free | Runs offline, so photos stay on your computer. Good at broad categories, weaker at fine detail |
+| `clip` | `python -m pip install -e ".[photos]"`, about 1.5 GB, plus a one-off 600 MB model download | about 0.1 to 0.3 s per photo on a laptop CPU | Free | Runs offline, so photos stay on your computer. Good at broad categories, weaker at fine detail |
 | `probe` | same as `clip` | same | Free | **Your own model**, trained on your labels. See [learn/](learn/README.md) |
-| `claude` | `pip install -e ".[claude]"`, small | about 1 to 3 s per photo | about $2 per 1,000 photos on Opus 5.5, or about 5 cents on Haiku 5.5 (`claude_model`) | Most accurate. Photos are sent to Anthropic. Sign in with `ant auth login` or set `ANTHROPIC_API_KEY` |
+| `claude` | `python -m pip install -e ".[claude]"`, small | about 1 to 3 s per photo | about $2 per 1,000 photos on Opus 5.5, or about 5 cents on Haiku 5.5 (`claude_model`) | Most accurate. Photos are sent to Anthropic. Sign in with `ant auth login` or set `ANTHROPIC_API_KEY` |
 
 Costs are rough estimates for small (384 px) photos. Tags are cached, so each
 photo is only tagged once. When a title is too vague to compare, the price
 is compared with listings whose photos show the same thing.
+
+The `clip` tagger compares each photo with six phrasings per category ("a photo of
+sofa for sale.", "a close-up photo of sofa.", ...) and averages them, which is
+steadier than a single sentence. Photos are tagged 16 at a time.
+
+```
+mpdeals tag         # tag photos saved by earlier scans too
+mpdeals evaluate    # how often the tagger agrees with photos you labelled
+```
+
+`evaluate` needs a few labelled photos (`mpdeals label`, see below). It prints
+accuracy, how often the tagger is sure enough to tag at all, each category's
+accuracy, and the most common mix-ups. With the paid `claude` tagger, `tag` and
+`evaluate` ask for `--yes` before sending photos.
 
 ## Train your own model
 
@@ -179,9 +193,16 @@ own model.
 
 ## The report
 
-Each scan writes `reports/finds-<time>.html` and a `.csv`. In the page you can
-filter by search, minimum score, free only, new since last scan, or title,
-and sort by score, price, biggest cut, or most under the new price.
+Each scan writes `reports/finds-<time>.html` and a `.csv`, and also copies the page
+to `reports/latest.html`: bookmark that one. `mpdeals open` opens it again.
+
+In the page you can filter by search, what the photo shows, minimum score, free
+only, new since the last scan, or title, and sort by score, price, biggest cut,
+most under the new price, or newest. Each listing shows when a scan first saw it.
+
+Click ☆ to star a listing you want to keep an eye on, or ✕ to hide one you're
+not interested in. The browser remembers both, so they carry over to the next
+report. Use "Starred only" and "Show hidden" to find them again.
 
 Raw cards are saved to `~/.mpdeals/data/snapshot-*.json`, so you can tune the
 scoring without scanning again:
@@ -189,6 +210,47 @@ scoring without scanning again:
 ```bash
 mpdeals rescore ~/.mpdeals/data/snapshot-20261207-180000.json -c config.toml --threshold 25
 ```
+
+## Scan regularly
+
+Good deals go fast, and in logged-out mode each search only reads its first screen,
+so scanning every couple of hours catches more than one long scan.
+
+**While a window is open:**
+
+```
+mpdeals watch --every 120 --quiet-hours 23-7
+```
+
+It scans about every 2 hours (a few minutes either way, never more often than
+`min_minutes_between_runs`), skips 23:00 to 07:00, and opens the report when there's
+something new. Press Ctrl+C to stop.
+
+**In the background:** `mpdeals schedule --every 120` prints a command for Windows
+Task Scheduler (PowerShell) or a cron line on macOS/Linux. It only prints it: paste
+it yourself if you want it. Scheduled scans write `reports/latest.html` and append
+to `reports/scan.log`. On Windows they run while you're logged in, and a browser
+window appears during each scan. cron has no screen, so set `headless = true`
+under `[browser]` there.
+
+Any scan can keep a log: `mpdeals scan --log reports/scan.log`.
+
+## When a scan comes back empty
+
+Each page prints a status line, such as `[Bikes Dublin [0-150]] 18 listings, 12 new
+photos`, or with a reason when it found nothing: `... 0 listings, 0 new photos
+(login_wall: A login wall covers the page and no listings were visible.)`. When a
+page shows nothing, mpdeals saves what the browser saw in
+`~/.mpdeals/data/debug/`: a screenshot (`.png`), the page (`.html`) and what it
+detected (`.json`). `mpdeals scan --debug` saves them for every page.
+
+- **Login wall, nothing visible**: normal now and then when logged out. Try fewer
+  or narrower searches, or scan less often. mpdeals never tries to get around it.
+- **No listing links found**: check the screenshot. If listings are visible there,
+  Marketplace changed its layout: please
+  [open an issue](https://github.com/liangchen-yu/marketplace-deal-finder/issues/new/choose)
+  and attach the `.json` (and the `.html` only from logged-out mode: in logged-in
+  mode it can contain your name).
 
 ## Setting your area
 
